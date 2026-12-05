@@ -442,6 +442,30 @@ describe('POST /api/stripe/webhook', () => {
     expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
   });
 
+  it.each([
+    ['customer.subscription.deleted', sub({ status: 'canceled', canceled_at: 1_700_000_000 })],
+    ['invoice.paid', { subscription: 'sub_1' }],
+    ['invoice.payment_failed', { subscription: 'sub_1' }],
+  ] as const)('%s uses Stripe’s cancellation time when ended_at is missing', async (type, payload) => {
+    const canceledAt = 1_800_000_000;
+    const update = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(
+      sub({ status: 'canceled', cancel_at_period_end: true, ended_at: null, canceled_at: canceledAt })
+    );
+    event(type, payload);
+
+    expect((await hook()).status).toBe(200);
+    expect(stripe.subscriptions.retrieve).toHaveBeenCalledExactlyOnceWith('sub_1');
+    expect(update.update).toHaveBeenCalledExactlyOnceWith({
+      status: 'canceled',
+      cancel_at_period_end: false,
+      current_period_end: new Date(canceledAt * 1000).toISOString(),
+      updated_at: expect.any(String),
+    });
+    expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+  });
+
   it('customer.subscription.deleted falls back to now when Stripe has no end time', async () => {
     const now = new Date('2025-01-02T03:04:05.000Z');
     const update = queryBuilder();
@@ -460,13 +484,23 @@ describe('POST /api/stripe/webhook', () => {
     }
   });
 
-  it('customer.subscription.updated 400s and writes nothing when Stripe cannot be reached', async () => {
-    const update = queryBuilder();
-    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+  it.each([
+    'customer.subscription.updated',
+    'customer.subscription.deleted',
+  ])('%s releases its claim without writing a subscription when Stripe cannot be reached', async (type) => {
+    const claim = queryBuilder();
+    const release = queryBuilder();
+    from.mockImplementation(fromByTable({ stripe_events: [claim, release] }));
     stripe.subscriptions.retrieve.mockRejectedValue(new Error('stripe down'));
-    event('customer.subscription.updated', sub());
+    event(type, sub());
+
     expect((await hook()).status).toBe(400);
-    expect(update.update).not.toHaveBeenCalled();
+    expect(stripe.subscriptions.retrieve).toHaveBeenCalledExactlyOnceWith('sub_1');
+    expect(from).not.toHaveBeenCalledWith('subscriptions');
+    expect(release.delete).toHaveBeenCalledOnce();
+    expect(release.eq).toHaveBeenCalledWith('id', 'evt_1');
+    expect(release.eq).toHaveBeenCalledWith('attempt_id', claim.insert.mock.calls[0][0].attempt_id);
+    expect(release.update).not.toHaveBeenCalled();
   });
 });
 
@@ -669,15 +703,18 @@ describe('webhook claim and invoice regressions', () => {
     'customer.subscription.pending_update_applied',
     'customer.subscription.pending_update_expired',
     'customer.subscription.trial_will_end',
-  ])('%s releases its claim when the subscription sync fails', async (type) => {
+  ])('%s releases its claim when saving the retrieved subscription fails', async (type) => {
     const release = queryBuilder();
+    const update = queryBuilder({ error: { message: 'database unavailable' } });
     from.mockImplementation(fromByTable({
       stripe_events: [queryBuilder(), release],
-      subscriptions: [queryBuilder({ error: { message: 'database unavailable' } })],
+      subscriptions: [update],
     }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'past_due' }));
     event(type, sub());
 
     expect((await hook()).status).toBe(400);
+    expect(update.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'past_due' }));
     expect(release.delete).toHaveBeenCalledOnce();
     expect(release.update).not.toHaveBeenCalled();
   });
