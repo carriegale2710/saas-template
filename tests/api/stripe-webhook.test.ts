@@ -117,6 +117,7 @@ describe('POST /api/stripe/webhook', () => {
         subscriptions: [update],
       })
     );
+    stripe.subscriptions.retrieve.mockResolvedValue(sub());
     event('customer.subscription.updated', sub());
     expect((await hook()).status).toBe(200);
     expect(reclaim.is).toHaveBeenCalledWith('processed_at', null);
@@ -181,6 +182,7 @@ describe('POST /api/stripe/webhook', () => {
         subscriptions: [queryBuilder({ error: { message: 'db' } })],
       })
     );
+    stripe.subscriptions.retrieve.mockResolvedValue(sub());
     event(type, sub());
     expect((await hook()).status).toBe(400);
     expect(release.delete).toHaveBeenCalled();
@@ -375,11 +377,22 @@ describe('POST /api/stripe/webhook', () => {
     expect(from).not.toHaveBeenCalledWith('subscriptions');
   });
 
-  it('customer.subscription.updated syncs the values supplied by Stripe', async () => {
+  // Issue #43: Stripe events can arrive out of order or be replayed, so the handlers write the
+  // subscription as Stripe has it now, not the (possibly stale) event payload.
+  it.each([
+    ['customer.subscription.updated'],
+    ['customer.subscription.pending_update_applied'],
+    ['customer.subscription.pending_update_expired'],
+    ['customer.subscription.trial_will_end'],
+  ])('%s writes the current Stripe subscription, not the event payload', async (type) => {
     const update = queryBuilder();
     from.mockImplementation(fromByTable({ subscriptions: [update] }));
-    event('customer.subscription.updated', sub({ status: 'past_due', cancel_at_period_end: true }));
+    stripe.subscriptions.retrieve.mockResolvedValue(
+      sub({ status: 'past_due', cancel_at_period_end: true })
+    );
+    event(type, sub({ status: 'active', cancel_at_period_end: false, current_period_end: 1 }));
     expect((await hook()).status).toBe(200);
+    expect(stripe.subscriptions.retrieve).toHaveBeenCalledWith('sub_1');
     expect(update.update).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'past_due',
@@ -390,31 +403,70 @@ describe('POST /api/stripe/webhook', () => {
     expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
   });
 
-  it('customer.subscription.deleted clears cancellation and syncs the deletion time', async () => {
-    const deletionTime = new Date('2025-01-02T03:04:05.000Z');
+  it('an older updated event redelivered after a cancellation does not revive the subscription', async () => {
+    const ENDED_AT = 1_800_000_000;
     const update = queryBuilder();
     from.mockImplementation(fromByTable({ subscriptions: [update] }));
-    event(
-      'customer.subscription.deleted',
-      sub({ status: 'canceled', cancel_at_period_end: true })
+    // Stripe now has the subscription cancelled; the replayed event still says active.
+    stripe.subscriptions.retrieve.mockResolvedValue(
+      sub({ status: 'canceled', cancel_at_period_end: true, ended_at: ENDED_AT })
     );
+    event('customer.subscription.updated', sub({ status: 'active' }));
+    expect((await hook()).status).toBe(200);
+    expect(update.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'canceled',
+        cancel_at_period_end: false,
+        current_period_end: new Date(ENDED_AT * 1000).toISOString(),
+      })
+    );
+  });
 
+  it('customer.subscription.deleted stores the cancellation with the time Stripe ended it', async () => {
+    const ENDED_AT = 1_800_000_000;
+    const update = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(
+      sub({ status: 'canceled', cancel_at_period_end: true, ended_at: ENDED_AT, canceled_at: ENDED_AT - 10 })
+    );
+    event('customer.subscription.deleted', sub({ status: 'canceled' }));
+    expect((await hook()).status).toBe(200);
+    expect(stripe.subscriptions.retrieve).toHaveBeenCalledWith('sub_1');
+    expect(update.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'canceled',
+        cancel_at_period_end: false,
+        current_period_end: new Date(ENDED_AT * 1000).toISOString(),
+      })
+    );
+    expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+  });
+
+  it('customer.subscription.deleted falls back to now when Stripe has no end time', async () => {
+    const now = new Date('2025-01-02T03:04:05.000Z');
+    const update = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'canceled', ended_at: null, canceled_at: null }));
+    event('customer.subscription.deleted', sub({ status: 'canceled' }));
     vi.useFakeTimers();
-    vi.setSystemTime(deletionTime);
+    vi.setSystemTime(now);
     try {
       expect((await hook()).status).toBe(200);
       expect(update.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 'canceled',
-          cancel_at_period_end: false,
-          current_period_end: deletionTime.toISOString(),
-        })
+        expect.objectContaining({ status: 'canceled', current_period_end: now.toISOString() })
       );
     } finally {
       vi.useRealTimers();
     }
+  });
 
-    expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+  it('customer.subscription.updated 400s and writes nothing when Stripe cannot be reached', async () => {
+    const update = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+    stripe.subscriptions.retrieve.mockRejectedValue(new Error('stripe down'));
+    event('customer.subscription.updated', sub());
+    expect((await hook()).status).toBe(400);
+    expect(update.update).not.toHaveBeenCalled();
   });
 });
 
