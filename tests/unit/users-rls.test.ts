@@ -16,7 +16,7 @@ const readSql = (file: string) =>
 const readEmailRepair = () => {
   const updates = readSql(MIGRATION).match(/\bUPDATE\s+public\.users\b[^;]*;/gi) ?? [];
   expect(updates).toHaveLength(1);
-  return updates[0].replace(/\s+/g, ' ');
+  return (updates[0] ?? '').replace(/\s+/g, ' ');
 };
 
 describe('public.users update restrictions', () => {
