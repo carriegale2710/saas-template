@@ -61,6 +61,12 @@ CREATE POLICY "Users can read their own data" ON public.users
 CREATE POLICY "Users can update their own data" ON public.users
   FOR UPDATE USING (auth.uid() = id);
 
+-- Users may only update the soft-delete/reactivation columns, never email or id (issue #39).
+-- Without this, a user could set public.users.email to any address and have their
+-- transactional emails sent there.
+REVOKE UPDATE ON public.users FROM anon, authenticated;
+GRANT UPDATE (is_deleted, deleted_at, reactivated_at, updated_at) ON public.users TO authenticated;
+
 CREATE POLICY "Service role full access to users" ON public.users
   FOR ALL TO service_role USING (true);
 
