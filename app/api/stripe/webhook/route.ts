@@ -370,42 +370,15 @@ async function handleEvent(event: Stripe.Event) {
       break;
     }
 
+    // Stripe does not guarantee delivery order, and events can be replayed, so the payload may be
+    // older than what is stored. Write Stripe's current subscription instead (issue #43).
     case "customer.subscription.updated":
     case "customer.subscription.pending_update_applied":
     case "customer.subscription.pending_update_expired":
-    case "customer.subscription.trial_will_end": {
-      const subscription = event.data.object as Stripe.Subscription;
-
-      const { error: updateError } = await supabaseAdmin
-        .from("subscriptions")
-        .update({
-          status: subscription.status,
-          cancel_at_period_end: subscription.cancel_at_period_end,
-          current_period_end: new Date(
-            subscription.current_period_end * 1000,
-          ).toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("stripe_subscription_id", subscription.id);
-      if (updateError) throw updateError;
-
-      break;
-    }
-
+    case "customer.subscription.trial_will_end":
     case "customer.subscription.deleted": {
       const subscription = event.data.object as Stripe.Subscription;
-
-      const { error: deleteError } = await supabaseAdmin
-        .from("subscriptions")
-        .update({
-          status: subscription.status,
-          cancel_at_period_end: false,
-          current_period_end: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("stripe_subscription_id", subscription.id);
-      if (deleteError) throw deleteError;
-
+      await syncSubscriptionFromStripe(subscription.id);
       break;
     }
 
@@ -434,25 +407,38 @@ async function handleEvent(event: Stripe.Event) {
       if (!subscriptionId) break;
 
       // Store Stripe's real status (e.g. past_due after a failed payment, active after paid).
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-      const { error } = await supabaseAdmin
-        .from("subscriptions")
-        .update({
-          status: subscription.status,
-          cancel_at_period_end: subscription.cancel_at_period_end,
-          current_period_end: new Date(
-            subscription.current_period_end * 1000,
-          ).toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("stripe_subscription_id", subscriptionId);
-
-      if (error) throw error;
+      await syncSubscriptionFromStripe(subscriptionId);
       break;
     }
   }
 
   return NextResponse.json({ received: true });
+}
+
+// Writes Stripe's current state for a subscription, not an event payload that may be stale.
+// A cancelled subscription is stored with cancel_at_period_end false and current_period_end set
+// to when it ended, matching what the deleted handler used to write.
+async function syncSubscriptionFromStripe(subscriptionId: string) {
+  const subscription =
+    await getStripeClient().subscriptions.retrieve(subscriptionId);
+  const ended = subscription.status === "canceled";
+  const periodEnd = ended
+    ? (subscription.ended_at ?? subscription.canceled_at)
+    : subscription.current_period_end;
+
+  const { error } = await supabaseAdmin
+    .from("subscriptions")
+    .update({
+      status: subscription.status,
+      cancel_at_period_end: ended ? false : subscription.cancel_at_period_end,
+      current_period_end: (periodEnd
+        ? new Date(periodEnd * 1000)
+        : new Date()
+      ).toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("stripe_subscription_id", subscriptionId);
+  if (error) throw error;
 }
 
 async function createSubscription(
