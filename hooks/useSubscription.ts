@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useId, useMemo } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import debounce from 'lodash/debounce';
 
@@ -19,14 +19,18 @@ export interface Subscription {
 export function useSubscription() {
   const { user, session, supabase } = useAuth();
   const instanceId = useId(); // unique channel name per hook instance
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
-  // The user the stored subscription was loaded for, so another account's row never shows
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Each stored subscription keeps the user it belongs to, so another account's row never shows
+  const [owned, setOwned] = useState<{ userId: string; data: Subscription | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const userId = user?.id;
   const accessToken = session?.access_token;
+
+  // The signed-in user right now, so a refresh that finishes after a switch is ignored
+  const currentUserId = useRef(userId);
+  useEffect(() => {
+    currentUserId.current = userId;
+  }, [userId]);
 
   // Reads the user's valid subscription from Supabase. Sets no state.
   const loadSubscription = useCallback(async (userId: string): Promise<Subscription | null> => {
@@ -48,22 +52,16 @@ export function useSubscription() {
   }, [supabase]);
 
   const fetchSubscription = useCallback(async () => {
-    if (!userId) {
-      setSubscription(null);
-      setLoading(false);
-      return;
-    }
+    if (!userId) return;
 
+    let data: Subscription | null = null;
     try {
-      setSubscription(await loadSubscription(userId));
+      data = await loadSubscription(userId);
     } catch (err) {
       console.error('Subscription fetch error:', err);
       setError('Failed to load subscription');
-      setSubscription(null);
-    } finally {
-      setLoadedFor(userId);
-      setLoading(false);
     }
+    if (currentUserId.current === userId) setOwned({ userId, data });
   }, [userId, loadSubscription]);
 
   // Load on mount and when the user changes. State is only set once the request settles.
@@ -72,19 +70,14 @@ export function useSubscription() {
 
     let ignore = false;
     loadSubscription(userId)
-      .then((result) => {
-        if (!ignore) setSubscription(result);
+      .then((data) => {
+        if (!ignore) setOwned({ userId, data });
       })
       .catch((err) => {
         if (ignore) return;
         console.error('Subscription fetch error:', err);
         setError('Failed to load subscription');
-        setSubscription(null);
-      })
-      .finally(() => {
-        if (ignore) return;
-        setLoadedFor(userId);
-        setLoading(false);
+        setOwned({ userId, data: null });
       });
 
     return () => {
@@ -93,8 +86,8 @@ export function useSubscription() {
   }, [userId, loadSubscription]);
 
   // Only show a subscription once it has loaded for the signed-in user
-  const isCurrent = Boolean(userId) && loadedFor === userId;
-  const currentSubscription = isCurrent ? subscription : null;
+  const isCurrent = Boolean(userId) && owned?.userId === userId;
+  const currentSubscription = isCurrent ? owned!.data : null;
 
   const checkValidSubscription = useCallback((data: Subscription[]): boolean => {
     return data.some(sub => 
@@ -158,7 +151,7 @@ export function useSubscription() {
         },
         async (payload) => {
           const isValid = checkValidSubscription([payload.new as Subscription]);
-          setSubscription(isValid ? payload.new as Subscription : null);
+          setOwned({ userId: user.id, data: isValid ? payload.new as Subscription : null });
           if (!isValid) {
             console.log('Subscription expired or invalidated');
           }
@@ -190,7 +183,7 @@ export function useSubscription() {
   // With no signed-in user there is no subscription to load
   return {
     subscription: currentSubscription,
-    isLoading: userId ? (loading || !isCurrent) : false,
+    isLoading: Boolean(userId) && !isCurrent,
     error,
     syncWithStripe: useCallback((subscriptionId: string) => {
       debouncedSyncWithStripe(subscriptionId);
