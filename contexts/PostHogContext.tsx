@@ -1,25 +1,19 @@
 'use client'
 
 import { PostHogProvider as PHProvider } from 'posthog-js/react'
-import { useEffect, useState, useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import PostHogPageView from '@/components/PostHogPageView'
 import { initPostHog } from '@/utils/posthog'
 
+const subscribeToNothing = () => () => {}
+
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
-  const [isReady, setIsReady] = useState(false)
-  
-  const client = useMemo(() => {
-    if (typeof window === 'undefined') return null
-    return initPostHog()
-  }, [])
+  // false on the server and during hydration, true once mounted in the browser
+  const isClient = useSyncExternalStore(subscribeToNothing, () => true, () => false)
 
-  useEffect(() => {
-    if (client) {
-      setIsReady(true)
-    }
-  }, [client])
+  const client = useMemo(() => (isClient ? initPostHog() : null), [isClient])
 
-  if (!isReady || !client) return null
+  if (!client) return null
 
   return (
     <PHProvider client={client}>

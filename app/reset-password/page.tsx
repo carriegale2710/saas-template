@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSearchParams } from 'next/navigation';
 import LoadingSpinner from '@/components/LoadingSpinner';
@@ -11,32 +11,44 @@ function ResetPasswordContent() {
   const email = searchParams.get('email');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  // The reset email is sent automatically when an email is present, so start in the loading state
+  const [isLoading, setIsLoading] = useState(Boolean(email));
 
-  // Automatically trigger reset password if email is present
-  useEffect(() => {
-    if (email && !success && !isLoading) {
-      handleResetPassword();
-    }
-  }, [email]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleResetPassword = async () => {
-    if (!email) return;
-    
-    setIsLoading(true);
-    setError('');
-
+  // Sends the reset email and resolves to an error message, or null on success. Sets no state.
+  const sendResetEmail = useCallback(async (address: string): Promise<string | null> => {
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(address, {
         redirectTo: `${window.location.origin}/update-password#`,
       });
       if (error) throw error;
-      setSuccess(true);
+      return null;
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Failed to send reset email');
-    } finally {
-      setIsLoading(false);
+      return error instanceof Error ? error.message : 'Failed to send reset email';
     }
+  }, [supabase]);
+
+  const showResult = useCallback((errorMessage: string | null) => {
+    if (errorMessage) {
+      setError(errorMessage);
+    } else {
+      setSuccess(true);
+    }
+    setIsLoading(false);
+  }, []);
+
+  // Automatically trigger reset password if email is present
+  useEffect(() => {
+    if (email) {
+      sendResetEmail(email).then(showResult);
+    }
+  }, [email, sendResetEmail, showResult]);
+
+  const handleResetPassword = () => {
+    if (!email) return;
+
+    setIsLoading(true);
+    setError('');
+    sendResetEmail(email).then(showResult);
   };
 
   if (!email) {

@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
+
+const subscribeToNothing = () => () => {};
+const getHash = () => window.location.hash;
+const getServerHash = () => null;
 
 export default function UpdatePasswordPage() {
   const { supabase } = useAuth();
@@ -13,31 +17,38 @@ export default function UpdatePasswordPage() {
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Check if we have a valid hash in the URL (indicates password reset flow)
-  useEffect(() => {
-    const hash = window.location.hash;
-    if (hash) {
-      const hashParams = new URLSearchParams(hash.substring(1));
-      const accessToken = hashParams.get('access_token');
-      const refreshToken = hashParams.get('refresh_token');
-      const type = hashParams.get('type');
+  // Check if we have a valid hash in the URL (indicates password reset flow).
+  // The hash is null on the server and during hydration, so nothing shows until it is read.
+  const hash = useSyncExternalStore(subscribeToNothing, getHash, getServerHash);
 
-      if (type === 'recovery' && accessToken) {
-        supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken || '',
-        }).then(({ error }) => {
-          if (error) {
-            setError('Failed to set session');
-          }
-        });
-      } else {
-        setError('Invalid recovery link');
-      }
-    } else {
-      setError('Auth session missing!');
+  const recovery = useMemo(() => {
+    if (hash === null) return { tokens: null, linkError: '' };
+    if (!hash) return { tokens: null, linkError: 'Auth session missing!' };
+
+    const hashParams = new URLSearchParams(hash.substring(1));
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    if (hashParams.get('type') !== 'recovery' || !accessToken) {
+      return { tokens: null, linkError: 'Invalid recovery link' };
     }
-  }, [supabase.auth]);
+    return {
+      tokens: { access_token: accessToken, refresh_token: refreshToken || '' },
+      linkError: '',
+    };
+  }, [hash]);
+
+  const { tokens, linkError } = recovery;
+
+  useEffect(() => {
+    if (!tokens) return;
+    supabase.auth.setSession(tokens).then(({ error }) => {
+      if (error) {
+        setError('Failed to set session');
+      }
+    });
+  }, [supabase.auth, tokens]);
+
+  const shownError = error || linkError;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,9 +89,9 @@ export default function UpdatePasswordPage() {
           </p>
         </div>
 
-        {error && (
+        {shownError && (
           <div className="bg-red-50 dark:bg-red-900/30 text-red-500 p-4 rounded-lg">
-            {error}
+            {shownError}
           </div>
         )}
 

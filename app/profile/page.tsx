@@ -36,13 +36,7 @@ function ProfileContent() {
   // Add error handling for subscription sync
   useEffect(() => {
     if (subscription?.stripe_subscription_id) {
-      try {
-        syncWithStripe(subscription.stripe_subscription_id);
-        console.log('Subscription synced with Stripe successfully');
-      } catch (err: unknown) {
-        console.error('Error syncing with Stripe:', err);
-        setError('Unable to load subscription details');
-      }
+      syncWithStripe(subscription.stripe_subscription_id);
     }
   }, [syncWithStripe, subscription?.stripe_subscription_id]);
 

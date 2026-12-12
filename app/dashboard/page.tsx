@@ -1,7 +1,7 @@
 "use client";
 
 // import { useWebSocket } from '@/contexts/WebSocketContext';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -92,7 +92,8 @@ export default function Dashboard() {
   const { user, isSubscriber, isLoading: isAuthLoading } = useAuth();
   const router = useRouter();
   const { subscription, isLoading: isSubLoading, fetchSubscription } = useSubscription();
-  const [hasCheckedSubscription, setHasCheckedSubscription] = useState(false);
+  // Only run the auth redirect check once; a ref so the check doesn't trigger a re-render
+  const hasCheckedSubscription = useRef(false);
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
   const { isInTrial, isLoading: isTrialLoading } = useTrialStatus();
   const [authTimeout, setAuthTimeout] = useState(false);
@@ -129,13 +130,13 @@ export default function Dashboard() {
 
     console.log('Access check:', {
       isSubscriber,
-      hasCheckedSubscription,
+      hasCheckedSubscription: hasCheckedSubscription.current,
       isInTrial: isInTrial,
       authLoading: isAuthLoading,
     });
 
-    if (!hasCheckedSubscription) {
-      setHasCheckedSubscription(true);
+    if (!hasCheckedSubscription.current) {
+      hasCheckedSubscription.current = true;
       
       // Allow access for both subscribers and trial users
       if (!user || (!isSubscriber && !isInTrial && !isAuthLoading)) {
@@ -143,13 +144,13 @@ export default function Dashboard() {
         router.replace('/profile');
       }
     }
-  }, [isSubscriber, isAuthLoading, hasCheckedSubscription, router, user, subscription, isTrialLoading, isInTrial]);
+  }, [isSubscriber, isAuthLoading, router, user, subscription, isTrialLoading, isInTrial]);
 
   // Add refresh effect
   useEffect(() => {
     const refreshSubscription = async () => {
       await fetchSubscription();
-      setHasCheckedSubscription(true);
+      hasCheckedSubscription.current = true;
     };
     
     if (user?.id) {
@@ -192,10 +193,7 @@ export default function Dashboard() {
   // }, [hasCompletedOnboarding, router]);
 
   // Update the loading check
-  if (!user && (isAuthLoading || isTrialLoading) && !hasCheckedSubscription) {
-    console.log('user: ', user)
-    console.log('isAuthLoading: ', isAuthLoading)
-    console.log('hasCheckedSubscription: ', hasCheckedSubscription)
+  if (!user && (isAuthLoading || isTrialLoading)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">

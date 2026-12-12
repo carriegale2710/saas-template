@@ -14,8 +14,6 @@ export default function LoginPage() {
   useEffect(() => {
     if (user) {
       router.replace('/dashboard');
-    } else {
-      setIsLoading(false);
     }
   }, [user, router]);
 
