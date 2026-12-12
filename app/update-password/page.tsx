@@ -48,7 +48,8 @@ export default function UpdatePasswordPage() {
     });
   }, [supabase.auth, tokens]);
 
-  const shownError = error || linkError;
+  // Once the password is updated, the link no longer matters
+  const shownError = error || (success ? '' : linkError);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
