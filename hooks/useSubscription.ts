@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import debounce from 'lodash/debounce';
 
@@ -19,66 +19,75 @@ export interface Subscription {
 export function useSubscription() {
   const { user, session, supabase } = useAuth();
   const instanceId = useId(); // unique channel name per hook instance
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Each stored subscription keeps the user it belongs to, so another account's row never shows
+  const [owned, setOwned] = useState<{ userId: string; data: Subscription | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const subscriptionCache = new Map<string, {data: Subscription | null, timestamp: number}>();
-  const CACHE_DURATION = 30000; // 30 seconds
+  const userId = user?.id;
+  const accessToken = session?.access_token;
+
+  // The signed-in user right now, so a refresh that finishes after a switch is ignored
+  const currentUserId = useRef(userId);
+  useEffect(() => {
+    currentUserId.current = userId;
+  }, [userId]);
+
+  // Reads the user's valid subscription from Supabase. Sets no state.
+  const loadSubscription = useCallback(async (userId: string): Promise<Subscription | null> => {
+    const { data, error } = await supabase
+      .from('subscriptions')
+      .select('*')
+      .eq('user_id', userId)
+      .in('status', ['active', 'trialing'])
+      .order('created_at', { ascending: false })
+      .maybeSingle();
+
+    if (error) throw error;
+
+    const isValid = data &&
+      ['active', 'trialing'].includes(data.status) &&
+      new Date(data.current_period_end) > new Date();
+
+    return isValid ? data : null;
+  }, [supabase]);
 
   const fetchSubscription = useCallback(async () => {
-    if (!user?.id) {
-      setSubscription(null);
-      setLoading(false);
-      return;
-    }
+    if (!userId) return;
 
-    // Check cache first
-    const cached = subscriptionCache.get(user.id);
-    const now = Date.now();
-    
-    if (cached && (now - cached.timestamp < CACHE_DURATION)) {
-      setSubscription(cached.data);
-      setLoading(false);
-      return;
-    }
-
+    let data: Subscription | null = null;
     try {
-      const { data, error } = await supabase
-        .from('subscriptions')
-        .select('*')
-        .eq('user_id', user.id)
-        .in('status', ['active', 'trialing'])
-        .order('created_at', { ascending: false })
-        .maybeSingle();
-
-      if (error) throw error;
-
-      const isValid = data && 
-        ['active', 'trialing'].includes(data.status) && 
-        new Date(data.current_period_end) > new Date();
-
-      const result = isValid ? data : null;
-      
-      // Update cache
-      subscriptionCache.set(user.id, {
-        data: result,
-        timestamp: now
-      });
-      
-      setSubscription(result);
+      data = await loadSubscription(userId);
     } catch (err) {
       console.error('Subscription fetch error:', err);
       setError('Failed to load subscription');
-      setSubscription(null);
-    } finally {
-      setLoading(false);
     }
-  }, [user?.id, supabase]);
+    if (currentUserId.current === userId) setOwned({ userId, data });
+  }, [userId, loadSubscription]);
 
+  // Load on mount and when the user changes. State is only set once the request settles.
   useEffect(() => {
-    fetchSubscription();
-  }, [fetchSubscription]);
+    if (!userId) return;
+
+    let ignore = false;
+    loadSubscription(userId)
+      .then((data) => {
+        if (!ignore) setOwned({ userId, data });
+      })
+      .catch((err) => {
+        if (ignore) return;
+        console.error('Subscription fetch error:', err);
+        setError('Failed to load subscription');
+        setOwned({ userId, data: null });
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [userId, loadSubscription]);
+
+  // Only show a subscription once it has loaded for the signed-in user
+  const isCurrent = Boolean(userId) && owned?.userId === userId;
+  const currentSubscription = isCurrent ? owned!.data : null;
 
   const checkValidSubscription = useCallback((data: Subscription[]): boolean => {
     return data.some(sub => 
@@ -90,8 +99,8 @@ export function useSubscription() {
   const MAX_SYNC_RETRIES = 3;
   const [syncRetries, setSyncRetries] = useState(0);
 
-  const debouncedSyncWithStripe = useCallback(
-    debounce(async (subscriptionId: string) => {
+  const debouncedSyncWithStripe = useMemo(
+    () => debounce(async (subscriptionId: string) => {
       if (syncRetries >= MAX_SYNC_RETRIES) {
         console.log('Max sync retries reached');
         return;
@@ -102,7 +111,7 @@ export function useSubscription() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(session?.access_token ? { Authorization: 'Bearer ' + session.access_token } : {}),
+            ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
           },
           body: JSON.stringify({ subscriptionId }),
         });
@@ -120,7 +129,7 @@ export function useSubscription() {
         setSyncRetries(prev => prev + 1);
       }
     }, 30000), // 30 second delay between calls
-    [fetchSubscription, session?.access_token, syncRetries]
+    [fetchSubscription, accessToken, syncRetries]
   );
 
   const syncWithStripe = useCallback((subscriptionId: string) => {
@@ -142,7 +151,7 @@ export function useSubscription() {
         },
         async (payload) => {
           const isValid = checkValidSubscription([payload.new as Subscription]);
-          setSubscription(isValid ? payload.new as Subscription : null);
+          setOwned({ userId: user.id, data: isValid ? payload.new as Subscription : null });
           if (!isValid) {
             console.log('Subscription expired or invalidated');
           }
@@ -158,21 +167,23 @@ export function useSubscription() {
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
     
-    if (subscription?.stripe_subscription_id) {
+    const stripeSubscriptionId = currentSubscription?.stripe_subscription_id;
+    if (stripeSubscriptionId) {
       // Add a delay before first sync
       timeoutId = setTimeout(() => {
-        syncWithStripe(subscription.stripe_subscription_id);
+        syncWithStripe(stripeSubscriptionId);
       }, 1000);
     }
 
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [syncWithStripe, subscription?.stripe_subscription_id]);
+  }, [syncWithStripe, currentSubscription?.stripe_subscription_id]);
 
+  // With no signed-in user there is no subscription to load
   return {
-    subscription,
-    isLoading: loading,
+    subscription: currentSubscription,
+    isLoading: Boolean(userId) && !isCurrent,
     error,
     syncWithStripe: useCallback((subscriptionId: string) => {
       debouncedSyncWithStripe(subscriptionId);

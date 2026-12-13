@@ -36,29 +36,26 @@ function ProfileContent() {
   // Add error handling for subscription sync
   useEffect(() => {
     if (subscription?.stripe_subscription_id) {
-      try {
-        syncWithStripe(subscription.stripe_subscription_id);
-        console.log('Subscription synced with Stripe successfully');
-      } catch (err: unknown) {
-        console.error('Error syncing with Stripe:', err);
-        setError('Unable to load subscription details');
-      }
+      syncWithStripe(subscription.stripe_subscription_id);
     }
   }, [syncWithStripe, subscription?.stripe_subscription_id]);
 
   // Add loading timeout with auto-refresh
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
+    let disposed = false; // set on cleanup so an old refresh can't schedule more timers
     let refreshAttempts = 0;
     const MAX_REFRESH_ATTEMPTS = 3;
     const REFRESH_INTERVAL = 3000; // 3 seconds
     
     const attemptRefresh = async () => {
+      if (disposed) return;
       if (refreshAttempts < MAX_REFRESH_ATTEMPTS) {
         refreshAttempts++;
         console.log(`Attempting auto-refresh (${refreshAttempts}/${MAX_REFRESH_ATTEMPTS})`);
         await fetchSubscription();
-        
+        if (disposed) return;
+
         // If still loading, schedule next attempt
         if (isLoadingSubscription) {
           timeoutId = setTimeout(attemptRefresh, REFRESH_INTERVAL);
@@ -73,6 +70,7 @@ function ProfileContent() {
     }
 
     return () => {
+      disposed = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
   }, [isLoadingSubscription, fetchSubscription]);
