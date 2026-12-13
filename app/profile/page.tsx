@@ -43,16 +43,19 @@ function ProfileContent() {
   // Add loading timeout with auto-refresh
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
+    let disposed = false; // set on cleanup so an old refresh can't schedule more timers
     let refreshAttempts = 0;
     const MAX_REFRESH_ATTEMPTS = 3;
     const REFRESH_INTERVAL = 3000; // 3 seconds
     
     const attemptRefresh = async () => {
+      if (disposed) return;
       if (refreshAttempts < MAX_REFRESH_ATTEMPTS) {
         refreshAttempts++;
         console.log(`Attempting auto-refresh (${refreshAttempts}/${MAX_REFRESH_ATTEMPTS})`);
         await fetchSubscription();
-        
+        if (disposed) return;
+
         // If still loading, schedule next attempt
         if (isLoadingSubscription) {
           timeoutId = setTimeout(attemptRefresh, REFRESH_INTERVAL);
@@ -67,6 +70,7 @@ function ProfileContent() {
     }
 
     return () => {
+      disposed = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
   }, [isLoadingSubscription, fetchSubscription]);

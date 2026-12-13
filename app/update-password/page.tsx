@@ -21,11 +21,18 @@ export default function UpdatePasswordPage() {
   // The hash is null on the server and during hydration, so nothing shows until it is read.
   const hash = useSyncExternalStore(subscribeToNothing, getHash, getServerHash);
 
-  const recovery = useMemo(() => {
-    if (hash === null) return { tokens: null, linkError: '' };
-    if (!hash) return { tokens: null, linkError: 'Auth session missing!' };
+  // Keep the hash first read on the client: Supabase clears it once it takes the session,
+  // and a later read would wrongly look like a missing session.
+  const [linkHash, setLinkHash] = useState<string | null>(null);
+  if (linkHash === null && hash !== null) {
+    setLinkHash(hash);
+  }
 
-    const hashParams = new URLSearchParams(hash.substring(1));
+  const recovery = useMemo(() => {
+    if (linkHash === null) return { tokens: null, linkError: '' };
+    if (!linkHash) return { tokens: null, linkError: 'Auth session missing!' };
+
+    const hashParams = new URLSearchParams(linkHash.substring(1));
     const accessToken = hashParams.get('access_token');
     const refreshToken = hashParams.get('refresh_token');
     if (hashParams.get('type') !== 'recovery' || !accessToken) {
@@ -35,7 +42,7 @@ export default function UpdatePasswordPage() {
       tokens: { access_token: accessToken, refresh_token: refreshToken || '' },
       linkError: '',
     };
-  }, [hash]);
+  }, [linkHash]);
 
   const { tokens, linkError } = recovery;
 
