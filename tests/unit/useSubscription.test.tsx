@@ -202,4 +202,35 @@ describe('useSubscription', () => {
     });
     expect(result.current.subscription?.id).toBe('sub-a-live');
   });
+
+  it("doesn't leave the new account loading when the old account's refresh runs late", async () => {
+    authUser = { id: 'a' };
+    const { result, rerender } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+    const refreshForA = result.current.fetchSubscription;
+
+    authUser = { id: 'b' };
+    rerender();
+    await waitFor(() => expect(pending.b).toBeTypeOf('function'));
+
+    act(() => {
+      void refreshForA();
+    });
+    await settle('b', row('b'));
+    expect(result.current.subscription?.id).toBe('sub-b');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('re-reads the current subscription when an old row is cancelled', async () => {
+    authUser = { id: 'a' };
+    const { result } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    await waitFor(() => expect(realtime['user_id=eq.a']).toBeTypeOf('function'));
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-old', status: 'canceled' } });
+    });
+    await settle('a', { ...row('a'), id: 'sub-a-new' });
+    expect(result.current.subscription?.id).toBe('sub-a-new');
+  });
 });

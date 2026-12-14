@@ -56,7 +56,8 @@ export function useSubscription() {
   }, [supabase]);
 
   const fetchSubscription = useCallback(async () => {
-    if (!userId) return;
+    // A late call for an account that's no longer signed in must not cancel the current load
+    if (!userId || currentUserId.current !== userId) return;
 
     const requestId = ++latestRequest.current;
     let data: Subscription | null = null;
@@ -162,11 +163,23 @@ export function useSubscription() {
           filter: `user_id=eq.${user.id}`
         },
         async (payload) => {
-          const isValid = checkValidSubscription([payload.new as Subscription]);
-          latestRequest.current++; // a refresh still in flight is now older than this row
-          setOwned({ userId: user.id, data: isValid ? payload.new as Subscription : null });
-          if (!isValid) {
-            console.log('Subscription expired or invalidated');
+          const updated = payload.new as Subscription;
+          const requestId = ++latestRequest.current; // a refresh still in flight is now older than this row
+          if (checkValidSubscription([updated])) {
+            setOwned({ userId: user.id, data: updated });
+            return;
+          }
+
+          // The row may be an older subscription, so re-read which one is current
+          console.log('Subscription expired or invalidated');
+          try {
+            const data = await loadSubscription(user.id);
+            if (requestId === latestRequest.current) setOwned({ userId: user.id, data });
+          } catch (err) {
+            if (requestId !== latestRequest.current) return;
+            console.error('Subscription fetch error:', err);
+            setError('Failed to load subscription');
+            setOwned({ userId: user.id, data: null });
           }
         }
       )
@@ -175,7 +188,7 @@ export function useSubscription() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user, supabase, checkValidSubscription, instanceId]);
+  }, [user, supabase, checkValidSubscription, instanceId, loadSubscription]);
 
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
