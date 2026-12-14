@@ -32,6 +32,10 @@ export function useSubscription() {
     currentUserId.current = userId;
   }, [userId]);
 
+  // Bumped by every load, refresh, user change and realtime update. Only the latest request
+  // may set state, so an older refresh can't overwrite newer data after an A -> B -> A switch.
+  const latestRequest = useRef(0);
+
   // Reads the user's valid subscription from Supabase. Sets no state.
   const loadSubscription = useCallback(async (userId: string): Promise<Subscription | null> => {
     const { data, error } = await supabase
@@ -52,16 +56,21 @@ export function useSubscription() {
   }, [supabase]);
 
   const fetchSubscription = useCallback(async () => {
-    if (!userId) return;
+    // A late call for an account that's no longer signed in must not cancel the current load
+    if (!userId || currentUserId.current !== userId) return;
 
+    const requestId = ++latestRequest.current;
     let data: Subscription | null = null;
+    let failed = false;
     try {
       data = await loadSubscription(userId);
     } catch (err) {
       console.error('Subscription fetch error:', err);
-      setError('Failed to load subscription');
+      failed = true;
     }
-    if (currentUserId.current === userId) setOwned({ userId, data });
+    if (requestId !== latestRequest.current || currentUserId.current !== userId) return;
+    setError(failed ? 'Failed to load subscription' : null);
+    setOwned({ userId, data });
   }, [userId, loadSubscription]);
 
   // Load on mount and when the user changes. State is only set once the request settles.
@@ -69,12 +78,16 @@ export function useSubscription() {
     if (!userId) return;
 
     let ignore = false;
+    const requestId = ++latestRequest.current;
+    const isLatest = () => !ignore && requestId === latestRequest.current;
     loadSubscription(userId)
       .then((data) => {
-        if (!ignore) setOwned({ userId, data });
+        if (!isLatest()) return;
+        setError(null);
+        setOwned({ userId, data });
       })
       .catch((err) => {
-        if (ignore) return;
+        if (!isLatest()) return;
         console.error('Subscription fetch error:', err);
         setError('Failed to load subscription');
         setOwned({ userId, data: null });
@@ -100,6 +113,8 @@ export function useSubscription() {
   const [syncRetries, setSyncRetries] = useState(0);
 
   const debouncedSyncWithStripe = useMemo(
+    // fetchSubscription only touches latestRequest when the debounced call runs, never during render
+    // eslint-disable-next-line react-hooks/refs
     () => debounce(async (subscriptionId: string) => {
       if (syncRetries >= MAX_SYNC_RETRIES) {
         console.log('Max sync retries reached');
@@ -150,10 +165,26 @@ export function useSubscription() {
           filter: `user_id=eq.${user.id}`
         },
         async (payload) => {
-          const isValid = checkValidSubscription([payload.new as Subscription]);
-          setOwned({ userId: user.id, data: isValid ? payload.new as Subscription : null });
-          if (!isValid) {
-            console.log('Subscription expired or invalidated');
+          const updated = payload.new as Subscription;
+          const requestId = ++latestRequest.current; // a refresh still in flight is now older than this row
+          if (checkValidSubscription([updated])) {
+            setError(null);
+            setOwned({ userId: user.id, data: updated });
+            return;
+          }
+
+          // The row may be an older subscription, so re-read which one is current
+          console.log('Subscription expired or invalidated');
+          try {
+            const data = await loadSubscription(user.id);
+            if (requestId !== latestRequest.current) return;
+            setError(null);
+            setOwned({ userId: user.id, data });
+          } catch (err) {
+            if (requestId !== latestRequest.current) return;
+            console.error('Subscription fetch error:', err);
+            setError('Failed to load subscription');
+            setOwned({ userId: user.id, data: null });
           }
         }
       )
@@ -162,7 +193,7 @@ export function useSubscription() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user, supabase, checkValidSubscription, instanceId]);
+  }, [user, supabase, checkValidSubscription, instanceId, loadSubscription]);
 
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;

@@ -7,7 +7,7 @@ type Payload = { new: Row };
 
 let authUser: { id: string } | null = null;
 const realtime: Record<string, (payload: Payload) => void> = {};
-const pending: Record<string, (row: Row | null) => void> = {};
+const pending: Record<string, (row: Row | null, error?: Error) => void> = {};
 
 // Each query waits until the test settles it for that user
 const from = vi.fn(() => {
@@ -22,7 +22,7 @@ const from = vi.fn(() => {
     order: () => builder,
     maybeSingle: () =>
       new Promise((resolve) => {
-        pending[userId] = (row) => resolve({ data: row, error: null });
+        pending[userId] = (row, error) => resolve({ data: row, error: error ?? null });
       }),
   };
   return builder;
@@ -59,6 +59,20 @@ const row = (userId: string): Row => ({
   status: 'active',
   current_period_end: future(),
 });
+
+// Starts a manual refresh for the signed-in user and hands back its resolver, still unsettled
+async function startRefresh(
+  result: { current: ReturnType<typeof useSubscription> },
+  userId: string,
+) {
+  act(() => {
+    void result.current.fetchSubscription();
+  });
+  await waitFor(() => expect(pending[userId]).toBeTypeOf('function'));
+  const resolve = pending[userId];
+  delete pending[userId];
+  return resolve;
+}
 
 async function settle(userId: string, value: Row | null) {
   await waitFor(() => expect(pending[userId]).toBeTypeOf('function'));
@@ -127,5 +141,119 @@ describe('useSubscription', () => {
     await settle('a', row('a'));
     expect(result.current.subscription?.id).toBe('sub-a');
     expect(result.current.isLoading).toBe(false);
+  });
+
+  it('ignores an older refresh that finishes after switching A to B and back', async () => {
+    authUser = { id: 'a' };
+    const { result, rerender } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    const staleRefresh = await startRefresh(result, 'a');
+
+    authUser = { id: 'b' };
+    rerender();
+    await settle('b', row('b'));
+
+    authUser = { id: 'a' };
+    rerender();
+    await settle('a', { ...row('a'), id: 'sub-a-new' });
+    expect(result.current.subscription?.id).toBe('sub-a-new');
+
+    await act(async () => {
+      staleRefresh(null);
+    });
+    expect(result.current.subscription?.id).toBe('sub-a-new');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('ignores an error from an older refresh after a switch', async () => {
+    authUser = { id: 'a' };
+    const { result, rerender } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    const staleRefresh = await startRefresh(result, 'a');
+
+    authUser = { id: 'b' };
+    rerender();
+    await settle('b', row('b'));
+
+    await act(async () => {
+      staleRefresh(null, new Error('network'));
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.subscription?.id).toBe('sub-b');
+  });
+
+  it('keeps a realtime update over a refresh that started before it', async () => {
+    authUser = { id: 'a' };
+    const { result } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    const staleRefresh = await startRefresh(result, 'a');
+
+    await waitFor(() => expect(realtime['user_id=eq.a']).toBeTypeOf('function'));
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-live' } });
+    });
+    expect(result.current.subscription?.id).toBe('sub-a-live');
+
+    await act(async () => {
+      staleRefresh(row('a'));
+    });
+    expect(result.current.subscription?.id).toBe('sub-a-live');
+  });
+
+  it("doesn't leave the new account loading when the old account's refresh runs late", async () => {
+    authUser = { id: 'a' };
+    const { result, rerender } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+    const refreshForA = result.current.fetchSubscription;
+
+    authUser = { id: 'b' };
+    rerender();
+    await waitFor(() => expect(pending.b).toBeTypeOf('function'));
+
+    act(() => {
+      void refreshForA();
+    });
+    await settle('b', row('b'));
+    expect(result.current.subscription?.id).toBe('sub-b');
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('re-reads the current subscription when an old row is cancelled', async () => {
+    authUser = { id: 'a' };
+    const { result } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    await waitFor(() => expect(realtime['user_id=eq.a']).toBeTypeOf('function'));
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-old', status: 'canceled' } });
+    });
+    await settle('a', { ...row('a'), id: 'sub-a-new' });
+    expect(result.current.subscription?.id).toBe('sub-a-new');
+  });
+
+  it('clears the error once a later update recovers the subscription', async () => {
+    authUser = { id: 'a' };
+    const { result } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    await waitFor(() => expect(realtime['user_id=eq.a']).toBeTypeOf('function'));
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-old', status: 'canceled' } });
+    });
+    await waitFor(() => expect(pending['a']).toBeTypeOf('function'));
+    await act(async () => {
+      pending['a'](null, new Error('network'));
+      delete pending['a'];
+    });
+    expect(result.current.error).toBe('Failed to load subscription');
+
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-live' } });
+    });
+    expect(result.current.subscription?.id).toBe('sub-a-live');
+    expect(result.current.error).toBeNull();
   });
 });
