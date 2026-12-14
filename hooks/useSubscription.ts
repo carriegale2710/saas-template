@@ -69,7 +69,7 @@ export function useSubscription() {
       failed = true;
     }
     if (requestId !== latestRequest.current || currentUserId.current !== userId) return;
-    if (failed) setError('Failed to load subscription');
+    setError(failed ? 'Failed to load subscription' : null);
     setOwned({ userId, data });
   }, [userId, loadSubscription]);
 
@@ -82,7 +82,9 @@ export function useSubscription() {
     const isLatest = () => !ignore && requestId === latestRequest.current;
     loadSubscription(userId)
       .then((data) => {
-        if (isLatest()) setOwned({ userId, data });
+        if (!isLatest()) return;
+        setError(null);
+        setOwned({ userId, data });
       })
       .catch((err) => {
         if (!isLatest()) return;
@@ -166,6 +168,7 @@ export function useSubscription() {
           const updated = payload.new as Subscription;
           const requestId = ++latestRequest.current; // a refresh still in flight is now older than this row
           if (checkValidSubscription([updated])) {
+            setError(null);
             setOwned({ userId: user.id, data: updated });
             return;
           }
@@ -174,7 +177,9 @@ export function useSubscription() {
           console.log('Subscription expired or invalidated');
           try {
             const data = await loadSubscription(user.id);
-            if (requestId === latestRequest.current) setOwned({ userId: user.id, data });
+            if (requestId !== latestRequest.current) return;
+            setError(null);
+            setOwned({ userId: user.id, data });
           } catch (err) {
             if (requestId !== latestRequest.current) return;
             console.error('Subscription fetch error:', err);

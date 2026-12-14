@@ -233,4 +233,27 @@ describe('useSubscription', () => {
     await settle('a', { ...row('a'), id: 'sub-a-new' });
     expect(result.current.subscription?.id).toBe('sub-a-new');
   });
+
+  it('clears the error once a later update recovers the subscription', async () => {
+    authUser = { id: 'a' };
+    const { result } = renderHook(() => useSubscription());
+    await settle('a', row('a'));
+
+    await waitFor(() => expect(realtime['user_id=eq.a']).toBeTypeOf('function'));
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-old', status: 'canceled' } });
+    });
+    await waitFor(() => expect(pending['a']).toBeTypeOf('function'));
+    await act(async () => {
+      pending['a'](null, new Error('network'));
+      delete pending['a'];
+    });
+    expect(result.current.error).toBe('Failed to load subscription');
+
+    await act(async () => {
+      realtime['user_id=eq.a']({ new: { ...row('a'), id: 'sub-a-live' } });
+    });
+    expect(result.current.subscription?.id).toBe('sub-a-live');
+    expect(result.current.error).toBeNull();
+  });
 });
