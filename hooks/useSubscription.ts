@@ -32,6 +32,10 @@ export function useSubscription() {
     currentUserId.current = userId;
   }, [userId]);
 
+  // Bumped by every load, refresh, user change and realtime update. Only the latest request
+  // may set state, so an older refresh can't overwrite newer data after an A -> B -> A switch.
+  const latestRequest = useRef(0);
+
   // Reads the user's valid subscription from Supabase. Sets no state.
   const loadSubscription = useCallback(async (userId: string): Promise<Subscription | null> => {
     const { data, error } = await supabase
@@ -54,14 +58,18 @@ export function useSubscription() {
   const fetchSubscription = useCallback(async () => {
     if (!userId) return;
 
+    const requestId = ++latestRequest.current;
     let data: Subscription | null = null;
+    let failed = false;
     try {
       data = await loadSubscription(userId);
     } catch (err) {
       console.error('Subscription fetch error:', err);
-      setError('Failed to load subscription');
+      failed = true;
     }
-    if (currentUserId.current === userId) setOwned({ userId, data });
+    if (requestId !== latestRequest.current || currentUserId.current !== userId) return;
+    if (failed) setError('Failed to load subscription');
+    setOwned({ userId, data });
   }, [userId, loadSubscription]);
 
   // Load on mount and when the user changes. State is only set once the request settles.
@@ -69,12 +77,14 @@ export function useSubscription() {
     if (!userId) return;
 
     let ignore = false;
+    const requestId = ++latestRequest.current;
+    const isLatest = () => !ignore && requestId === latestRequest.current;
     loadSubscription(userId)
       .then((data) => {
-        if (!ignore) setOwned({ userId, data });
+        if (isLatest()) setOwned({ userId, data });
       })
       .catch((err) => {
-        if (ignore) return;
+        if (!isLatest()) return;
         console.error('Subscription fetch error:', err);
         setError('Failed to load subscription');
         setOwned({ userId, data: null });
@@ -100,6 +110,8 @@ export function useSubscription() {
   const [syncRetries, setSyncRetries] = useState(0);
 
   const debouncedSyncWithStripe = useMemo(
+    // fetchSubscription only touches latestRequest when the debounced call runs, never during render
+    // eslint-disable-next-line react-hooks/refs
     () => debounce(async (subscriptionId: string) => {
       if (syncRetries >= MAX_SYNC_RETRIES) {
         console.log('Max sync retries reached');
@@ -151,6 +163,7 @@ export function useSubscription() {
         },
         async (payload) => {
           const isValid = checkValidSubscription([payload.new as Subscription]);
+          latestRequest.current++; // a refresh still in flight is now older than this row
           setOwned({ userId: user.id, data: isValid ? payload.new as Subscription : null });
           if (!isValid) {
             console.log('Subscription expired or invalidated');
