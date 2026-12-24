@@ -9,13 +9,9 @@ A production-ready Next.js template featuring authentication, dark mode support,
 
 📹 Full YouTube Guide: [Youtube link](https://www.youtube.com/watch?v=ad1BxZufer8&list=PLE9hy4A7ZTmpGq7GHf5tgGFWh2277AeDR&index=8)
 
-🚀 X Post: [X link](https://x.com/ShenSeanChen/status/1895163913161109792)
+## 🏷️ Make it your own
 
-💡 Try the App: [App link](https://mvp.seanchen.io)
-
-☕️ Buy me a coffee: [Cafe Latte](https://buy.stripe.com/5kA176bA895ggog4gh)
-
-🤖️ Discord: [Invite link](https://discord.com/invite/TKKPzZheua)
+App name, logo emoji, support email, email sender, site URL, demo video and email footer links all live in [`config/brand.ts`](config/brand.ts). Change them there when you start a new app; the top bar, login form, landing page and transactional emails read from it.
 
 ## ✨ Features
 
@@ -60,12 +56,12 @@ A production-ready Next.js template featuring authentication, dark mode support,
 
 **Option B: Clone and Start Fresh (Recommended for production)**
 ```bash
-git clone https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase my-full-stack-app
+git clone https://github.com/carriegale2710/saas-template my-full-stack-app
 cd my-full-stack-app
 rm -rf .git              # Remove template's git history
 git init                 # Start fresh with your own history
 git add .
-git commit -m "Initial commit from LaunchMVP template"
+git commit -m "Initial commit from saas-template"
 git remote add origin https://github.com/YOUR_USERNAME/my-full-stack-app.git
 git push -u origin main
 ```
@@ -107,6 +103,7 @@ STRIPE_WEBHOOK_SECRET=whsec_
 
 # Email Configuration (Resend)
 RESEND_API_KEY=re_xxxxxxxxxxxx
+EMAIL_FROM="My App <hello@yourdomain.com>"
 INTERNAL_API_KEY=your_internal_api_key
 
 # ANALYTICS
@@ -195,8 +192,6 @@ yarn dev
 
 This template includes automated transactional emails using **Supabase Database Triggers**, **Supabase Edge Functions**, and **Resend**. When a user signs up, subscribes, or cancels, they automatically receive beautiful emails.
 
-> 📹 **Video Tutorial**: Follow along with the YouTube video for a step-by-step walkthrough of this section.
-
 ### Understanding the Architecture
 
 ```
@@ -225,7 +220,7 @@ This template includes automated transactional emails using **Supabase Database 
 1. Create account at [resend.com](https://resend.com)
 2. **Verify your domain** at [resend.com/domains](https://resend.com/domains)
    - Add DNS records to your domain
-   - For this tutorial: `seanchen.io` is verified, using `startup@seanchen.io`
+   - Set `EMAIL_FROM` (or `emailFrom` in `config/brand.ts`) to an address on that domain
 3. Get API key from [resend.com/api-keys](https://resend.com/api-keys)
 4. Add to your `.env.local`:
    ```
@@ -279,7 +274,7 @@ supabase login
 supabase link --project-ref YOUR_PROJECT_REF
 
 # Set secrets for Edge Functions (these are DIFFERENT from Vercel env vars!)
-supabase secrets set APP_URL=https://my-full-stack-app-iota.vercel.app
+supabase secrets set APP_URL=https://your-app.example.com
 supabase secrets set RESEND_API_KEY=re_your_actual_key
 supabase secrets set INTERNAL_API_KEY=your_internal_key
 
@@ -371,11 +366,6 @@ Visit [http://localhost:3000/preview-email](http://localhost:3000/preview-email)
 ### What is MCP?
 
 MCP (Model Control Protocol) enables enhanced AI assistant capabilities for this project, allowing the AI to interact directly with your Stripe and Supabase accounts to help with debugging, configuring, and managing your application.
-
-For a comprehensive demonstration of MCP capabilities, check out our dedicated demo repository:
-- 🔗 [launch-mcp-demo](https://github.com/ShenSeanChen/launch-mcp-demo) - Collection of powerful MCP tools
-- 📹 [Full YouTube Guide](https://www.youtube.com/watch?v=sfCBCyNyw7U&list=PLE9hy4A7ZTmpGq7GHf5tgGFWh2277AeDR&index=10)
-- 🚀 [X Post](https://x.com/ShenSeanChen/status/1910057838032097688)
 
 ### Setting up MCP
 
@@ -580,6 +570,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🙏 Acknowledgments
 
+- Started from [launch-mvp-stripe-nextjs-supabase](https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase) by Shen Sean Chen (MIT)
 - Next.js team for the amazing framework
 - Vercel for the deployment platform
 - Tailwind CSS team for the utility-first CSS framework
@@ -589,18 +580,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - Cursor team for the AI-powered editor and MCP capabilities
 - Anthropic for Claude AI and Claude Desktop integration
 - MCP framework developers for enabling extended AI capabilities
-
-## 📫 Contact
-
-X - [@ShenSeanChen](https://x.com/ShenSeanChen)
-
-YouTube - [@SeanAIStories](https://www.youtube.com/@SeanAIStories)
-
-Discord - [@Sean's AI Stories](https://discord.gg/TKKPzZheua)
-
-Instagram - [@SeanAIStories](https://www.instagram.com/sean_ai_stories )
-
-Project Link: [https://github.com/ShenSeanChen/launch-stripe-nextjs-supabase](https://github.com/ShenSeanChen/launch-stripe-nextjs-supabase)
 
 ## 🚀 Deploy
 
@@ -615,10 +594,6 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 - **On Vercel:** nothing to do. The platform supplies the real client IP.
 - **Anywhere else (your own server, Docker, etc.):** put a reverse proxy (nginx, a load balancer, Cloudflare) in front of the app that **appends the real client IP as the rightmost `x-forwarded-for` entry**, and **block direct access to the Node server**. Otherwise a client can invent its own `x-forwarded-for` value on each request and get around the limit. Check this before relying on the limiter.
 - Requests with no client IP are **not limited** (fail open), and counters are **per instance**. For several instances, move the counters to a shared store such as Upstash.
-
----
-
-Made with 🔥 by [ShenSeanChen](https://github.com/ShenSeanChen)
 
 ## Testing
 

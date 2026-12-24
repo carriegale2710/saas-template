@@ -12,6 +12,7 @@ import {
 } from '@react-email/components';
 import * as React from 'react';
 import { EmailLayout, Button } from './components';
+import { BRAND, appUrl, supportMailto } from '@/config/brand';
 
 /**
  * Props for the CancellationConfirmationEmail component.
@@ -38,7 +39,7 @@ export function CancellationConfirmationEmail({
   firstName = 'there',
   isAccountDeletion = false,
   retentionDays = 30,
-  resubscribeUrl = 'https://my-full-stack-app-iota.vercel.app/pay',
+  resubscribeUrl = appUrl('/pay'),
 }: CancellationConfirmationEmailProps) {
   // For account deletion, show a different email
   if (isAccountDeletion) {
@@ -52,11 +53,11 @@ export function CancellationConfirmationEmail({
             Your account has been deleted. All your data has been permanently removed.
           </Text>
           <Text style={styles.mainText}>
-            If you ever want to build your next MVP with us, we&apos;ll be here.
+            If you ever want to come back, we&apos;ll be here.
           </Text>
           <Section style={styles.ctaSection}>
-            <Button href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase" variant="dark">
-              Visit GitHub
+            <Button href={BRAND.siteUrl} variant="dark">
+              Visit {BRAND.name}
             </Button>
           </Section>
         </Section>
@@ -79,7 +80,7 @@ export function CancellationConfirmationEmail({
         </Heading>
 
         <Text style={styles.mainText}>
-          Your subscription has been cancelled. You can still use LaunchMVP until 
+          Your subscription has been cancelled. You can still use {BRAND.name} until 
           the end of your billing period{daysMessage}.
         </Text>
 
@@ -144,9 +145,9 @@ export function CancellationConfirmationEmail({
             We&apos;d love to hear why you&apos;re leaving - your feedback helps us improve!
           </Text>
           <Text style={styles.feedbackTextSecondary}>
-            Just reply to this email or{' '}
-            <Link href="https://discord.gg/TKKPzZheua" style={styles.feedbackLink}>
-              join our Discord
+            Just reply to this email or write to{' '}
+            <Link href={supportMailto} style={styles.feedbackLink}>
+              {BRAND.supportEmail}
             </Link>
             {' '}to share your thoughts.
           </Text>
@@ -156,16 +157,8 @@ export function CancellationConfirmationEmail({
       {/* Footer Links */}
       <Section style={styles.footerSection}>
         <Text style={styles.footerLinks}>
-          <Link href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase/issues" style={styles.footerLink}>
-            Report issues
-          </Link>
-          {' • '}
-          <Link href="https://discord.gg/TKKPzZheua" style={styles.footerLink}>
-            Discord community
-          </Link>
-          {' • '}
-          <Link href="https://www.youtube.com/@SeanAIStories" style={styles.footerLink}>
-            YouTube tutorials
+          <Link href={supportMailto} style={styles.footerLink}>
+            Contact support
           </Link>
         </Text>
       </Section>

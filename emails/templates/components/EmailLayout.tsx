@@ -13,6 +13,7 @@ import {
   Text,
 } from '@react-email/components';
 import * as React from 'react';
+import { BRAND } from '@/config/brand';
 
 /**
  * Props for the EmailLayout component.
@@ -37,7 +38,7 @@ export function EmailLayout({ previewText, children }: EmailLayoutProps) {
         <Container style={styles.container}>
           {/* Header with Logo */}
           <Section style={styles.header}>
-            <Text style={styles.logoText}>🚀 LaunchMVP</Text>
+            <Text style={styles.logoText}>{BRAND.logoEmoji} {BRAND.name}</Text>
           </Section>
 
           {/* Main Content */}
@@ -45,22 +46,19 @@ export function EmailLayout({ previewText, children }: EmailLayoutProps) {
 
           {/* Footer */}
           <Section style={styles.footer}>
-            <Text style={styles.footerText}>
-              LaunchMVP • Built with Next.js, Supabase & Stripe
-            </Text>
-            <Text style={styles.footerLinks}>
-              <Link href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase" style={styles.footerLink}>
-                GitHub
-              </Link>
-              {' • '}
-              <Link href="https://www.youtube.com/@SeanAIStories" style={styles.footerLink}>
-                YouTube
-              </Link>
-              {' • '}
-              <Link href="https://x.com/ShenSeanChen" style={styles.footerLink}>
-                X/Twitter
-              </Link>
-            </Text>
+            <Text style={styles.footerText}>{BRAND.name}</Text>
+            {BRAND.footerLinks.length > 0 && (
+              <Text style={styles.footerLinks}>
+                {BRAND.footerLinks.map((link, i) => (
+                  <React.Fragment key={link.href}>
+                    {i > 0 && ' • '}
+                    <Link href={link.href} style={styles.footerLink}>
+                      {link.label}
+                    </Link>
+                  </React.Fragment>
+                ))}
+              </Text>
+            )}
           </Section>
         </Container>
       </Body>

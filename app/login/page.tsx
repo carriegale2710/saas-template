@@ -55,9 +55,6 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex mt-20 justify-center bg-background px-4">
       <div className="w-full max-w-md">
-        {/* <h1 className="text-4xl font-bold text-center mb-8 text-primary dark:text-white">
-          NextTemp
-        </h1> */}
         <LoginForm
           onSubmit={handleSubmit}
           onGoogleSignIn={signInWithGoogle}

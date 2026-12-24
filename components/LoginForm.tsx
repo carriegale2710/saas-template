@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
+import { BRAND } from '@/config/brand';
 import Image from 'next/image';
 
 interface LoginFormProps {
@@ -31,9 +32,9 @@ export function LoginForm({
     <div className="w-full space-y-8 p-8 bg-surface-light dark:bg-surface-dark rounded-2xl shadow-subtle border border-gray-200 dark:border-gray-700">
       <div className="text-center">
         <div className="flex items-center justify-center gap-2 mb-6">
-          <span className="text-3xl">🎬</span>
+          <span className="text-3xl">{BRAND.logoEmoji}</span>
           <h2 className="text-2xl font-medium text-text dark:text-text-dark">
-            NextTemp
+            {BRAND.name}
           </h2>
         </div>
       </div>

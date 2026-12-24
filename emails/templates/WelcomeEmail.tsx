@@ -12,6 +12,7 @@ import {
 } from '@react-email/components';
 import * as React from 'react';
 import { EmailLayout, Button } from './components';
+import { BRAND, appUrl } from '@/config/brand';
 
 /**
  * Props for the WelcomeEmail component.
@@ -32,7 +33,7 @@ export interface WelcomeEmailProps {
 export function WelcomeEmail({
   firstName,
   userName,
-  dashboardUrl = 'https://my-full-stack-app-iota.vercel.app/dashboard',
+  dashboardUrl = appUrl('/dashboard'),
 }: WelcomeEmailProps) {
   const displayName = firstName || userName || 'there';
   
@@ -41,7 +42,7 @@ export function WelcomeEmail({
       {/* Hero Section */}
       <Section style={styles.heroSection}>
         <Heading as="h1" style={styles.heroHeading}>
-          Welcome to LaunchMVP 👋
+          Welcome to {BRAND.name} 👋
         </Heading>
         <Text style={styles.heroSubtext}>
           Hey {displayName}! You&apos;re now ready to build your production-ready 
@@ -57,10 +58,6 @@ export function WelcomeEmail({
         <div style={styles.ctaSpacing}></div>
         <Button href="https://www.youtube.com/watch?v=ad1BxZufer8" variant="secondary">
           Watch Tutorial Video
-        </Button>
-        <div style={styles.ctaSpacing}></div>
-        <Button href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase" variant="secondary">
-          ⭐ Star on GitHub
         </Button>
       </Section>
 
@@ -103,8 +100,6 @@ export function WelcomeEmail({
           &ldquo;The best time to launch was yesterday. The second best time is today.&rdquo;
         </Text>
         <Hr style={styles.quoteDivider} />
-        <Text style={styles.quoteName}>Sean Chen</Text>
-        <Text style={styles.quoteRole}>Creator of LaunchMVP</Text>
       </Section>
     </EmailLayout>
   );

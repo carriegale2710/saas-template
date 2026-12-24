@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import { BRAND } from "@/config/brand";
 
 export const metadata: Metadata = {
-  title: "Sean Dev Template",
-  description: "Your app description",
-}; 
+  title: BRAND.name,
+  description: BRAND.description,
+};
