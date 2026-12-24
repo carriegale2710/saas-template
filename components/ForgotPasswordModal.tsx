@@ -46,7 +46,7 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
             </p>
             <button
               onClick={onClose}
-              className="w-full py-2 px-4 bg-primary-darker text-white rounded-lg hover:bg-primary-dark"
+              className="w-full py-2 px-4 bg-primary-darker text-white rounded-lg hover:bg-violet-700"
             >
               Close
             </button>
@@ -80,7 +80,7 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
               <button
                 onClick={handleResetPassword}
                 disabled={isLoading}
-                className="py-2 px-4 bg-primary-darker text-white rounded-lg hover:bg-primary-dark disabled:opacity-50"
+                className="py-2 px-4 bg-primary-darker text-white rounded-lg hover:bg-violet-700 disabled:opacity-50"
               >
                 {isLoading ? 'Sending...' : 'Send Reset Link'}
               </button>
