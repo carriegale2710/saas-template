@@ -449,24 +449,28 @@ async function syncSubscriptionFromStripe(
     ? (subscription.ended_at ?? subscription.canceled_at)
     : subscription.current_period_end;
 
-  const { data, error } = await supabaseAdmin
-    .from("subscriptions")
-    .update({
-      status: subscription.status,
-      cancel_at_period_end: ended ? false : subscription.cancel_at_period_end,
-      current_period_end: (periodEnd
-        ? new Date(periodEnd * 1000)
-        : new Date()
-      ).toISOString(),
-      updated_at: new Date().toISOString(),
-      stripe_state_at: stateAt,
-    })
-    .eq("stripe_subscription_id", subscriptionId)
-    .or(stateOrderGuard(stateAt))
-    .select("id");
-  if (error) throw error;
+  // Guarded write: returns true if a row was updated.
+  const writeIfNewer = async () => {
+    const { data, error } = await supabaseAdmin
+      .from("subscriptions")
+      .update({
+        status: subscription.status,
+        cancel_at_period_end: ended ? false : subscription.cancel_at_period_end,
+        current_period_end: (periodEnd
+          ? new Date(periodEnd * 1000)
+          : new Date()
+        ).toISOString(),
+        updated_at: new Date().toISOString(),
+        stripe_state_at: stateAt,
+      })
+      .eq("stripe_subscription_id", subscriptionId)
+      .or(stateOrderGuard(stateAt))
+      .select("id");
+    if (error) throw error;
+    return !Array.isArray(data) || data.length > 0;
+  };
 
-  if (!Array.isArray(data) || data.length > 0) return;
+  if (await writeIfNewer()) return;
 
   // No row matched: either a newer event already wrote this subscription (nothing to do), or the
   // row doesn't exist yet because checkout.session.completed hasn't stored it. Dropping the second
@@ -481,6 +485,9 @@ async function syncSubscriptionFromStripe(
   if (rowError) throw rowError;
 
   if (row) {
+    // Checkout may have inserted the row between the write and this check. Try once more: if this
+    // event is newer than what checkout stored, the write applies now; if not, it is truly stale.
+    if (await writeIfNewer()) return;
     logWebhookEvent("Skipped subscription write: newer state stored", {
       subscriptionId,
       stateAt,

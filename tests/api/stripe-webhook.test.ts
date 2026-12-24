@@ -870,15 +870,34 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
 
   it('treats a skipped (stale) write as handled, not as a failure', async () => {
     const update = queryBuilder({ data: [] }); // guard matched no row...
-    const exists = queryBuilder({ data: { id: 'row_1' } }); // ...but the row exists: newer state stored
+    const exists = queryBuilder({ data: { id: 'row_1' } }); // ...but the row exists
+    const retry = queryBuilder({ data: [] }); // and the retry is still guarded out: newer state stored
     const markDone = queryBuilder();
-    from.mockImplementation(fromByTable({ subscriptions: [update, exists], stripe_events: [queryBuilder(), markDone] }));
+    from.mockImplementation(fromByTable({ subscriptions: [update, exists, retry], stripe_events: [queryBuilder(), markDone] }));
     stripe.subscriptions.retrieve.mockResolvedValue(sub());
     event('customer.subscription.updated', sub());
 
     expect((await hook()).status).toBe(200);
     expect(exists.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+    expect(retry.update).toHaveBeenCalled();
     expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
+  });
+
+  // Checkout can insert the row between the guarded write and the row check. The write is retried
+  // so this (newer) event still lands on the row checkout just stored.
+  it('retries the write when the row appears between the write and the row check', async () => {
+    const update = queryBuilder({ data: [] }); // no row yet
+    const exists = queryBuilder({ data: { id: 'row_1' } }); // checkout inserted it meanwhile
+    const retry = queryBuilder({ data: [{ id: 'row_1' }] }); // this event is newer: applies
+    from.mockImplementation(fromByTable({ subscriptions: [update, exists, retry] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'canceled', ended_at: 1_800_000_000 }));
+    event('customer.subscription.deleted', sub({ status: 'canceled' }));
+
+    expect((await hook()).status).toBe(200);
+    expect(retry.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'canceled', stripe_state_at: iso(EVENT_CREATED) })
+    );
+    expect(retry.or).toHaveBeenCalledWith(`stripe_state_at.is.null,stripe_state_at.lte."${iso(EVENT_CREATED)}"`);
   });
 
   // Review follow-up: an event that lands before checkout stores the row must not be dropped, or
