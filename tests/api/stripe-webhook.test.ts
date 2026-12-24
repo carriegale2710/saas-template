@@ -28,7 +28,9 @@ const sub = (over = {}) => ({
   items: { data: [{ price: { id: 'price_1' } }] },
   ...over,
 });
-const event = (type: string, object: unknown) => stripe.webhooks.constructEvent.mockReturnValue({ id: 'evt_1', type, data: { object } });
+const EVENT_CREATED = 1_850_000_000;
+const event = (type: string, object: unknown) =>
+  stripe.webhooks.constructEvent.mockReturnValue({ id: 'evt_1', type, created: EVENT_CREATED, data: { object } });
 const session = (over = {}) => ({ id: 'cs_1', client_reference_id: 'u1', customer: 'cus_1', subscription: 'sub_1', ...over });
 
 beforeEach(() => {
@@ -462,6 +464,7 @@ describe('POST /api/stripe/webhook', () => {
       cancel_at_period_end: false,
       current_period_end: new Date(canceledAt * 1000).toISOString(),
       updated_at: expect.any(String),
+      stripe_state_at: new Date(EVENT_CREATED * 1000).toISOString(),
     });
     expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
   });
@@ -717,5 +720,130 @@ describe('webhook claim and invoice regressions', () => {
     expect(update.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'past_due' }));
     expect(release.delete).toHaveBeenCalledOnce();
     expect(release.update).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #49: two handlers for the same subscription can run at once. The one that fetched older
+// state may finish last, so each write is stamped with its event's created time and only applies
+// when no newer event has written.
+describe('POST /api/stripe/webhook subscription write order guard', () => {
+  type Row = { stripe_subscription_id: string; status: string; stripe_state_at: string | null };
+
+  // A subscriptions table that applies the route's conditional update the way Postgres would.
+  function fakeSubscriptions(row: Row) {
+    const builder = () => {
+      let values: Partial<Row> = {};
+      let id: string | undefined;
+      let stampLimit: string | undefined;
+      const b: Record<string, unknown> = {
+        update: vi.fn((v: Partial<Row>) => ((values = v), b)),
+        eq: vi.fn((col: string, val: string) => {
+          if (col === 'stripe_subscription_id') id = val;
+          return b;
+        }),
+        or: vi.fn((expr: string) => {
+          stampLimit = /stripe_state_at\.lte\."([^"]+)"/.exec(expr)?.[1];
+          return b;
+        }),
+        select: vi.fn(() => b),
+        then: (res: (v: unknown) => unknown) => {
+          const applies =
+            id === row.stripe_subscription_id &&
+            stampLimit !== undefined &&
+            (row.stripe_state_at === null || row.stripe_state_at <= stampLimit);
+          if (applies) Object.assign(row, values);
+          return Promise.resolve({ data: applies ? [{ id: 'row_1' }] : [], error: null }).then(res);
+        },
+      };
+      return b;
+    };
+    return { row, builder };
+  }
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  const OLDER = 1_850_000_000;
+  const NEWER = OLDER + 5;
+  const iso = (s: number) => new Date(s * 1000).toISOString();
+
+  function setup(stored: string | null = null) {
+    const table = fakeSubscriptions({ stripe_subscription_id: 'sub_1', status: 'active', stripe_state_at: stored });
+    from.mockImplementation((t: string) => (t === 'subscriptions' ? table.builder() : queryBuilder()));
+    const fetchOlder = deferred<unknown>();
+    const fetchNewer = deferred<unknown>();
+    stripe.subscriptions.retrieve
+      .mockReturnValueOnce(fetchOlder.promise)
+      .mockReturnValueOnce(fetchNewer.promise);
+    stripe.webhooks.constructEvent
+      .mockReturnValueOnce({ id: 'evt_old', type: 'customer.subscription.updated', created: OLDER, data: { object: sub() } })
+      .mockReturnValueOnce({ id: 'evt_new', type: 'invoice.payment_failed', created: NEWER, data: { object: { subscription: 'sub_1' } } });
+    return { table, fetchOlder, fetchNewer };
+  }
+
+  it('keeps the newer state when the handler that fetched older state writes last', async () => {
+    const { table, fetchOlder, fetchNewer } = setup();
+
+    const older = hook();
+    await vi.waitFor(() => expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(1));
+    const newer = hook();
+    await vi.waitFor(() => expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(2));
+
+    // The newer handler gets Stripe's latest state and writes first...
+    fetchNewer.resolve(sub({ status: 'past_due' }));
+    expect((await newer).status).toBe(200);
+    expect(table.row).toMatchObject({ status: 'past_due', stripe_state_at: iso(NEWER) });
+
+    // ...then the older handler finishes with the state it fetched earlier. It must not apply.
+    fetchOlder.resolve(sub({ status: 'active' }));
+    expect((await older).status).toBe(200);
+    expect(table.row).toMatchObject({ status: 'past_due', stripe_state_at: iso(NEWER) });
+  });
+
+  it('applies the newer state when it writes after the older one', async () => {
+    const { table, fetchOlder, fetchNewer } = setup();
+
+    const older = hook();
+    await vi.waitFor(() => expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(1));
+    const newer = hook();
+    await vi.waitFor(() => expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(2));
+
+    fetchOlder.resolve(sub({ status: 'active' }));
+    expect((await older).status).toBe(200);
+    expect(table.row).toMatchObject({ status: 'active', stripe_state_at: iso(OLDER) });
+
+    fetchNewer.resolve(sub({ status: 'past_due' }));
+    expect((await newer).status).toBe(200);
+    expect(table.row).toMatchObject({ status: 'past_due', stripe_state_at: iso(NEWER) });
+  });
+
+  it('writes rows stored before the guard existed (no stamp yet)', async () => {
+    const update = queryBuilder({ data: [{ id: 'row_1' }] });
+    from.mockImplementation(fromByTable({ subscriptions: [update] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'past_due' }));
+    event('invoice.payment_failed', { subscription: 'sub_1' });
+
+    expect((await hook()).status).toBe(200);
+    expect(update.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'past_due', stripe_state_at: iso(EVENT_CREATED) })
+    );
+    expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+    expect(update.or).toHaveBeenCalledWith(
+      `stripe_state_at.is.null,stripe_state_at.lte."${iso(EVENT_CREATED)}"`
+    );
+  });
+
+  it('treats a skipped (stale) write as handled, not as a failure', async () => {
+    const update = queryBuilder({ data: [] }); // guard matched no row: newer state already stored
+    const markDone = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update], stripe_events: [queryBuilder(), markDone] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub());
+    event('customer.subscription.updated', sub());
+
+    expect((await hook()).status).toBe(200);
+    expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
   });
 });

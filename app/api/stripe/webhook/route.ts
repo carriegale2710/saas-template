@@ -378,7 +378,7 @@ async function handleEvent(event: Stripe.Event) {
     case "customer.subscription.trial_will_end":
     case "customer.subscription.deleted": {
       const subscription = event.data.object as Stripe.Subscription;
-      await syncSubscriptionFromStripe(subscription.id);
+      await syncSubscriptionFromStripe(subscription.id, event.created);
       break;
     }
 
@@ -407,7 +407,7 @@ async function handleEvent(event: Stripe.Event) {
       if (!subscriptionId) break;
 
       // Store Stripe's real status (e.g. past_due after a failed payment, active after paid).
-      await syncSubscriptionFromStripe(subscriptionId);
+      await syncSubscriptionFromStripe(subscriptionId, event.created);
       break;
     }
   }
@@ -418,7 +418,18 @@ async function handleEvent(event: Stripe.Event) {
 // Writes Stripe's current state for a subscription, not an event payload that may be stale.
 // A cancelled subscription is stored with cancel_at_period_end false and current_period_end set
 // to when it ended, matching what the deleted handler used to write.
-async function syncSubscriptionFromStripe(subscriptionId: string) {
+//
+// Order guard (issue #49): two handlers for the same subscription can run at once, and the one
+// that fetched older state can finish last. Each write is stamped with its event's `created`
+// time (Stripe's clock) in stripe_state_at and only applies when no newer event has written.
+// The handler for the newest event fetched after that event, so its state includes every change
+// up to it. Equal stamps are allowed: Stripe's `created` is in whole seconds, and both handlers
+// fetched after an event from that second.
+async function syncSubscriptionFromStripe(
+  subscriptionId: string,
+  eventCreated: number,
+) {
+  const stateAt = new Date(eventCreated * 1000).toISOString();
   const subscription =
     await getStripeClient().subscriptions.retrieve(subscriptionId);
   const ended = subscription.status === "canceled";
@@ -426,7 +437,7 @@ async function syncSubscriptionFromStripe(subscriptionId: string) {
     ? (subscription.ended_at ?? subscription.canceled_at)
     : subscription.current_period_end;
 
-  const { error } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("subscriptions")
     .update({
       status: subscription.status,
@@ -436,9 +447,21 @@ async function syncSubscriptionFromStripe(subscriptionId: string) {
         : new Date()
       ).toISOString(),
       updated_at: new Date().toISOString(),
+      stripe_state_at: stateAt,
     })
-    .eq("stripe_subscription_id", subscriptionId);
+    .eq("stripe_subscription_id", subscriptionId)
+    .or(`stripe_state_at.is.null,stripe_state_at.lte."${stateAt}"`)
+    .select("id");
   if (error) throw error;
+
+  // No row matched: a newer event already wrote this subscription, or the row doesn't exist yet
+  // (checkout.session.completed creates it). Either way there is nothing to write.
+  if (Array.isArray(data) && data.length === 0) {
+    logWebhookEvent("Skipped subscription write: no row, or newer state stored", {
+      subscriptionId,
+      stateAt,
+    });
+  }
 }
 
 async function createSubscription(
