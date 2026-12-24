@@ -29,10 +29,6 @@ body {
   .cooking-button {
     @apply bg-primary hover:bg-primary-dark text-white rounded-lg transition-all duration-300 transform hover:scale-102 active:scale-98;
   }
-  
-  .accent-button {
-    @apply bg-secondary hover:bg-secondary-dark text-white rounded-lg transition-all duration-300;
-  }
 }
 
 /* Hide scrollbar styles */
