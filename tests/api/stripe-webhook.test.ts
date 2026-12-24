@@ -645,6 +645,7 @@ describe('webhook claim and invoice regressions', () => {
         cancel_at_period_end: true,
         current_period_end: new Date(PERIOD_END * 1000).toISOString(),
         updated_at: expect.any(String),
+        stripe_state_at: new Date(EVENT_CREATED * 1000).toISOString(),
       });
       expect(update.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
       expect(done.update).toHaveBeenCalledOnce();
