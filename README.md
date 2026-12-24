@@ -81,6 +81,8 @@ yarn install
 3. Create .env.local with all variables from .env.example
 ```
 NEXT_PUBLIC_APP_URL=http://localhost:8000
+NEXT_PUBLIC_API_URL=http://localhost:8080
+NEXT_PUBLIC_WS_URL=ws://localhost:8080
 
 # Supabase Configuration
 # Note: In Supabase Dashboard, these are now called "Publishable key" and "Secret key"
@@ -88,6 +90,9 @@ NEXT_PUBLIC_APP_URL=http://localhost:8000
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+
+# OpenAI Configuration (you'll need to add your key)
+OPENAI_API_KEY=
 
 # Stripe Configuration
 # ⚠️ Use TEST keys (pk_test_, sk_test_) during development!
@@ -427,6 +432,55 @@ MCP (Model Control Protocol) enables enhanced AI assistant capabilities for this
    - Never commit your `mcp.json` file to version control
    - Use test credentials during development
    - Limit access tokens to only the permissions needed
+
+### Extending MCP with Additional Tools
+
+The MCP framework can be extended with various tools beyond Stripe and Supabase. Our [launch-mcp-demo](https://github.com/ShenSeanChen/launch-mcp-demo) repository demonstrates how to integrate basic MCP examples.
+
+To integrate these additional tools with your project:
+
+1. Clone the demo repository:
+   ```bash
+   git clone https://github.com/ShenSeanChen/launch-mcp-demo.git
+   ```
+
+2. Follow the installation instructions in the repository's README
+
+3. Update your `.cursor/mcp.json` to include the additional tools:
+   ```json
+   {
+     "mcpServers": {
+       "stripe": {
+         // Your existing Stripe configuration
+       },
+       "supabase": {
+         // Your existing Supabase configuration
+       },
+       "weather": {
+         "command": "/path/to/your/python/environment",
+         "args": [
+           "--directory",
+           "/path/to/launch-mcp-demo/weather",
+           "run",
+           "weather.py"
+         ]
+       },
+       "files": {
+         "command": "/path/to/your/python/environment",
+         "args": [
+           "--directory",
+           "/path/to/launch-mcp-demo/files",
+           "run",
+           "files.py"
+         ]
+       }
+     }
+   }
+   ```
+
+4. Restart your Cursor editor to apply the changes
+
+These additional tools can help enhance your development workflow and provide more capabilities to the AI assistant when working with your project.
 
 ## 📖 Project Structure
 

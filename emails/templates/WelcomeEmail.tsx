@@ -5,6 +5,7 @@
 import {
   Column,
   Heading,
+  Hr,
   Row,
   Section,
   Text,
@@ -54,6 +55,10 @@ export function WelcomeEmail({
         <Button href={dashboardUrl} variant="primary">
           Go to Dashboard →
         </Button>
+        <div style={styles.ctaSpacing}></div>
+        <Button href="https://www.youtube.com/watch?v=ad1BxZufer8" variant="secondary">
+          Watch Tutorial Video
+        </Button>
       </Section>
 
       {/* 3 Steps Section */}
@@ -89,6 +94,13 @@ export function WelcomeEmail({
         </Row>
       </Section>
 
+      {/* Quote Section */}
+      <Section style={styles.quoteSection}>
+        <Text style={styles.quoteText}>
+          &ldquo;The best time to launch was yesterday. The second best time is today.&rdquo;
+        </Text>
+        <Hr style={styles.quoteDivider} />
+      </Section>
     </EmailLayout>
   );
 }
@@ -124,6 +136,9 @@ const styles = {
     padding: '24px 32px',
     textAlign: 'center' as const,
     backgroundColor: '#ffffff',
+  },
+  ctaSpacing: {
+    height: '12px',
   },
   stepsContainer: {
     padding: '20px 24px 24px',
@@ -172,6 +187,41 @@ const styles = {
     fontSize: '12px',
     lineHeight: '18px',
     margin: '0',
+  },
+  quoteSection: {
+    backgroundColor: '#0f172a',
+    borderRadius: '10px',
+    padding: '24px 32px',
+    margin: '0 auto 24px auto',
+    maxWidth: '536px',
+    width: 'calc(100% - 48px)',
+    boxSizing: 'border-box' as const,
+  },
+  quoteText: {
+    color: '#ffffff',
+    fontSize: '15px',
+    lineHeight: '24px',
+    margin: '0 0 16px 0',
+    textAlign: 'center' as const,
+  },
+  quoteDivider: {
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    margin: '16px 0',
+  },
+  quoteName: {
+    color: '#ffffff',
+    fontSize: '16px',
+    fontWeight: '600',
+    lineHeight: '24px',
+    margin: '0',
+    textAlign: 'center' as const,
+  },
+  quoteRole: {
+    color: '#cad5e2',
+    fontSize: '14px',
+    lineHeight: '21px',
+    margin: '0',
+    textAlign: 'center' as const,
   },
 };
 
