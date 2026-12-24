@@ -10,6 +10,11 @@ import { getStripeClient, getStripeWebhookSecret } from "@/utils/stripe-server";
 // run the handler; the handlers are state syncs from Stripe, so the second run is harmless.
 const STALE_CLAIM_MS = 5 * 60_000;
 
+// A subscription event can arrive before checkout.session.completed stores the row. Within this
+// window the handler fails so Stripe retries once the row exists; after it, the event is
+// acknowledged without a write (issue #49 review).
+const MISSING_ROW_RETRY_WINDOW_MS = 24 * 60 * 60_000;
+
 // Helper function for consistent logging
 function logWebhookEvent(message: string, data?: unknown) {
   const timestamp = new Date().toISOString();
@@ -461,14 +466,37 @@ async function syncSubscriptionFromStripe(
     .select("id");
   if (error) throw error;
 
-  // No row matched: a newer event already wrote this subscription, or the row doesn't exist yet
-  // (checkout.session.completed creates it). Either way there is nothing to write.
-  if (Array.isArray(data) && data.length === 0) {
-    logWebhookEvent("Skipped subscription write: no row, or newer state stored", {
+  if (!Array.isArray(data) || data.length > 0) return;
+
+  // No row matched: either a newer event already wrote this subscription (nothing to do), or the
+  // row doesn't exist yet because checkout.session.completed hasn't stored it. Dropping the second
+  // case would let checkout later insert an older snapshot that nothing repairs, so fail and let
+  // Stripe retry until the row exists. Past the retry window, assume the subscription is never
+  // stored here (created outside checkout) and acknowledge, so Stripe doesn't retry for days.
+  const { data: row, error: rowError } = await supabaseAdmin
+    .from("subscriptions")
+    .select("id")
+    .eq("stripe_subscription_id", subscriptionId)
+    .maybeSingle();
+  if (rowError) throw rowError;
+
+  if (row) {
+    logWebhookEvent("Skipped subscription write: newer state stored", {
       subscriptionId,
       stateAt,
     });
+    return;
   }
+
+  if (Date.now() - eventCreated * 1000 < MISSING_ROW_RETRY_WINDOW_MS) {
+    throw new Error(
+      `Subscription ${subscriptionId} not stored yet; asking Stripe to retry`,
+    );
+  }
+  logWebhookEvent("Skipped subscription write: no stored row", {
+    subscriptionId,
+    stateAt,
+  });
 }
 
 async function createSubscription(

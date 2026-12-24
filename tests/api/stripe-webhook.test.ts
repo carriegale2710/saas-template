@@ -775,6 +775,9 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
           return b;
         }),
         select: vi.fn(() => b),
+        maybeSingle: vi.fn(() =>
+          Promise.resolve({ data: id === row.stripe_subscription_id ? { id: 'row_1' } : null, error: null })
+        ),
         then: (res: (v: unknown) => unknown) => {
           const applies =
             id === row.stripe_subscription_id &&
@@ -866,11 +869,50 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
   });
 
   it('treats a skipped (stale) write as handled, not as a failure', async () => {
-    const update = queryBuilder({ data: [] }); // guard matched no row: newer state already stored
+    const update = queryBuilder({ data: [] }); // guard matched no row...
+    const exists = queryBuilder({ data: { id: 'row_1' } }); // ...but the row exists: newer state stored
     const markDone = queryBuilder();
-    from.mockImplementation(fromByTable({ subscriptions: [update], stripe_events: [queryBuilder(), markDone] }));
+    from.mockImplementation(fromByTable({ subscriptions: [update, exists], stripe_events: [queryBuilder(), markDone] }));
     stripe.subscriptions.retrieve.mockResolvedValue(sub());
     event('customer.subscription.updated', sub());
+
+    expect((await hook()).status).toBe(200);
+    expect(exists.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+    expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
+  });
+
+  // Review follow-up: an event that lands before checkout stores the row must not be dropped, or
+  // checkout can later insert an older snapshot that nothing repairs.
+  it('fails and releases the claim when the row does not exist yet, so Stripe retries', async () => {
+    const update = queryBuilder({ data: [] });
+    const missing = queryBuilder({ data: null });
+    const claim = queryBuilder();
+    const release = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update, missing], stripe_events: [claim, release] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'canceled' }));
+    stripe.webhooks.constructEvent.mockReturnValue({
+      id: 'evt_1',
+      type: 'customer.subscription.deleted',
+      created: Math.floor(Date.now() / 1000) - 60,
+      data: { object: sub() },
+    });
+
+    expect((await hook()).status).toBe(400);
+    expect(release.delete).toHaveBeenCalled();
+  });
+
+  it('acknowledges a missing row once the event is past the retry window', async () => {
+    const update = queryBuilder({ data: [] });
+    const missing = queryBuilder({ data: null });
+    const markDone = queryBuilder();
+    from.mockImplementation(fromByTable({ subscriptions: [update, missing], stripe_events: [queryBuilder(), markDone] }));
+    stripe.subscriptions.retrieve.mockResolvedValue(sub());
+    stripe.webhooks.constructEvent.mockReturnValue({
+      id: 'evt_1',
+      type: 'customer.subscription.updated',
+      created: Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60,
+      data: { object: sub() },
+    });
 
     expect((await hook()).status).toBe(200);
     expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
