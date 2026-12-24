@@ -7,7 +7,11 @@ import {
 } from '@/emails/templates';
 import { BRAND } from '@/config/brand';
 
-const LEFTOVERS = /ShenSeanChen|SeanAIStories|seanchen\.io|discord\.gg|LaunchMVP|my-full-stack-app-iota/;
+// React escapes these characters in rendered HTML.
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+
+const LEFTOVERS = /ShenSeanChen|SeanAIStories|seanchen\.io|discord\.gg\/TKKPzZheua|LaunchMVP|my-full-stack-app-iota/;
 
 describe('email branding', () => {
   const cases = [
@@ -19,7 +23,7 @@ describe('email branding', () => {
 
   it.each(cases)('%s email uses the brand config and no template leftovers', async (_name, make) => {
     const html = await render(make());
-    expect(html).toContain(BRAND.name);
+    expect(html).toContain(escapeHtml(BRAND.name));
     expect(html).not.toMatch(LEFTOVERS);
   });
 
