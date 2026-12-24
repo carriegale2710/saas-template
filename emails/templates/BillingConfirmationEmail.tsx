@@ -12,6 +12,7 @@ import {
 } from '@react-email/components';
 import * as React from 'react';
 import { EmailLayout, Button } from './components';
+import { BRAND, appUrl, supportMailto } from '@/config/brand';
 
 /**
  * Props for the BillingConfirmationEmail component.
@@ -64,18 +65,18 @@ export function BillingConfirmationEmail({
   firstName = 'there',
   firstChargeDate = 'your next billing date',
   tierName = 'Starter',
-  dashboardUrl = 'https://my-full-stack-app-iota.vercel.app/dashboard',
-  billingUrl = 'https://my-full-stack-app-iota.vercel.app/profile',
+  dashboardUrl = appUrl('/dashboard'),
+  billingUrl = appUrl('/profile'),
 }: BillingConfirmationEmailProps) {
   const benefits = getTierBenefits(tierName);
 
   return (
-    <EmailLayout previewText={`Welcome to LaunchMVP ${tierName}! Your billing is set up.`}>
+    <EmailLayout previewText={`Welcome to ${BRAND.name} ${tierName}! Your billing is set up.`}>
       {/* Success Icon and Heading */}
       <Section style={styles.heroSection}>
         <div style={styles.successIcon}>✓</div>
         <Heading as="h1" style={styles.heroHeading}>
-          Welcome to LaunchMVP {tierName}!
+          Welcome to {BRAND.name} {tierName}!
         </Heading>
         <Text style={styles.heroSubtext}>
           Hey {firstName}, your payment method has been added successfully.
@@ -139,12 +140,8 @@ export function BillingConfirmationEmail({
       <Section style={styles.helpSection}>
         <Text style={styles.helpTitle}>Questions about billing?</Text>
         <Text style={styles.helpLinks}>
-          <Link href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase/issues" style={styles.helpLinkPrimary}>
-            Open an issue
-          </Link>
-          {' • '}
-          <Link href="https://discord.gg/TKKPzZheua" style={styles.helpLink}>
-            Join Discord
+          <Link href={supportMailto} style={styles.helpLinkPrimary}>
+            Email {BRAND.supportEmail}
           </Link>
         </Text>
       </Section>

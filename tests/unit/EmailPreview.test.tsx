@@ -27,7 +27,7 @@ describe('EmailPreview', () => {
     expect(screen.queryByTitle('Email Preview')).toBeNull();
     expect(renderEmail).toHaveBeenCalledWith({
       template: 'welcome',
-      data: { userName: 'Sean', dashboardUrl: 'https://my-full-stack-app-iota.vercel.app/dashboard' },
+      data: { userName: 'Alex', dashboardUrl: 'https://your-app.example.com/dashboard' },
     });
 
     await act(async () => resolve('<html><body>Welcome!</body></html>'));
@@ -41,15 +41,15 @@ describe('EmailPreview', () => {
       button: 'Billing Confirmation', template: 'billing', heading: 'Billing Confirmation',
       description: 'Sent after successful payment setup',
       data: {
-        firstName: 'Sean', tierName: 'Pro', firstChargeDate: 'February 16, 2026',
-        dashboardUrl: 'https://my-full-stack-app-iota.vercel.app/dashboard',
-        billingUrl: 'https://my-full-stack-app-iota.vercel.app/profile',
+        firstName: 'Alex', tierName: 'Pro', firstChargeDate: 'February 16, 2026',
+        dashboardUrl: 'https://your-app.example.com/dashboard',
+        billingUrl: 'https://your-app.example.com/profile',
       },
     },
     {
       button: 'Cancellation Email', template: 'cancellation', heading: 'Cancellation Confirmation',
       description: 'Sent when subscription is cancelled',
-      data: { firstName: 'Sean', retentionDays: 14, resubscribeUrl: 'https://my-full-stack-app-iota.vercel.app/pay' },
+      data: { firstName: 'Alex', retentionDays: 14, resubscribeUrl: 'https://your-app.example.com/pay' },
     },
   ])('switches to $template and back to welcome', async ({ button, template, heading, description, data }) => {
     render(<EmailPreview />);

@@ -20,22 +20,22 @@ export default function EmailPreviewPage() {
 
   // Sample data for previews - using the actual Vercel URL
   const welcomeData = {
-    userName: 'Sean',
-    dashboardUrl: 'https://my-full-stack-app-iota.vercel.app/dashboard',
+    userName: 'Alex',
+    dashboardUrl: 'https://your-app.example.com/dashboard',
   };
 
   const billingData = {
-    firstName: 'Sean',
+    firstName: 'Alex',
     tierName: 'Pro',
     firstChargeDate: 'February 16, 2026',
-    dashboardUrl: 'https://my-full-stack-app-iota.vercel.app/dashboard',
-    billingUrl: 'https://my-full-stack-app-iota.vercel.app/profile',
+    dashboardUrl: 'https://your-app.example.com/dashboard',
+    billingUrl: 'https://your-app.example.com/profile',
   };
 
   const cancellationData = {
-    firstName: 'Sean',
+    firstName: 'Alex',
     retentionDays: 14,
-    resubscribeUrl: 'https://my-full-stack-app-iota.vercel.app/pay',
+    resubscribeUrl: 'https://your-app.example.com/pay',
   };
 
   // Render email to HTML string when template changes

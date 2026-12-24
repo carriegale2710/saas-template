@@ -5,13 +5,13 @@
 import {
   Column,
   Heading,
-  Hr,
   Row,
   Section,
   Text,
 } from '@react-email/components';
 import * as React from 'react';
 import { EmailLayout, Button } from './components';
+import { BRAND, appUrl } from '@/config/brand';
 
 /**
  * Props for the WelcomeEmail component.
@@ -32,7 +32,7 @@ export interface WelcomeEmailProps {
 export function WelcomeEmail({
   firstName,
   userName,
-  dashboardUrl = 'https://my-full-stack-app-iota.vercel.app/dashboard',
+  dashboardUrl = appUrl('/dashboard'),
 }: WelcomeEmailProps) {
   const displayName = firstName || userName || 'there';
   
@@ -41,7 +41,7 @@ export function WelcomeEmail({
       {/* Hero Section */}
       <Section style={styles.heroSection}>
         <Heading as="h1" style={styles.heroHeading}>
-          Welcome to LaunchMVP 👋
+          Welcome to {BRAND.name} 👋
         </Heading>
         <Text style={styles.heroSubtext}>
           Hey {displayName}! You&apos;re now ready to build your production-ready 
@@ -53,14 +53,6 @@ export function WelcomeEmail({
       <Section style={styles.ctaSection}>
         <Button href={dashboardUrl} variant="primary">
           Go to Dashboard →
-        </Button>
-        <div style={styles.ctaSpacing}></div>
-        <Button href="https://www.youtube.com/watch?v=ad1BxZufer8" variant="secondary">
-          Watch Tutorial Video
-        </Button>
-        <div style={styles.ctaSpacing}></div>
-        <Button href="https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase" variant="secondary">
-          ⭐ Star on GitHub
         </Button>
       </Section>
 
@@ -97,15 +89,6 @@ export function WelcomeEmail({
         </Row>
       </Section>
 
-      {/* Quote Section */}
-      <Section style={styles.quoteSection}>
-        <Text style={styles.quoteText}>
-          &ldquo;The best time to launch was yesterday. The second best time is today.&rdquo;
-        </Text>
-        <Hr style={styles.quoteDivider} />
-        <Text style={styles.quoteName}>Sean Chen</Text>
-        <Text style={styles.quoteRole}>Creator of LaunchMVP</Text>
-      </Section>
     </EmailLayout>
   );
 }
@@ -141,9 +124,6 @@ const styles = {
     padding: '24px 32px',
     textAlign: 'center' as const,
     backgroundColor: '#ffffff',
-  },
-  ctaSpacing: {
-    height: '12px',
   },
   stepsContainer: {
     padding: '20px 24px 24px',
@@ -192,41 +172,6 @@ const styles = {
     fontSize: '12px',
     lineHeight: '18px',
     margin: '0',
-  },
-  quoteSection: {
-    backgroundColor: '#0f172a',
-    borderRadius: '10px',
-    padding: '24px 32px',
-    margin: '0 auto 24px auto',
-    maxWidth: '536px',
-    width: 'calc(100% - 48px)',
-    boxSizing: 'border-box' as const,
-  },
-  quoteText: {
-    color: '#ffffff',
-    fontSize: '15px',
-    lineHeight: '24px',
-    margin: '0 0 16px 0',
-    textAlign: 'center' as const,
-  },
-  quoteDivider: {
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    margin: '16px 0',
-  },
-  quoteName: {
-    color: '#ffffff',
-    fontSize: '16px',
-    fontWeight: '600',
-    lineHeight: '24px',
-    margin: '0',
-    textAlign: 'center' as const,
-  },
-  quoteRole: {
-    color: '#cad5e2',
-    fontSize: '14px',
-    lineHeight: '21px',
-    margin: '0',
-    textAlign: 'center' as const,
   },
 };
 

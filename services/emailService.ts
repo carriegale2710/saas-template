@@ -12,11 +12,11 @@ import {
   CancellationConfirmationEmail,
   CancellationConfirmationEmailProps,
 } from '@/emails/templates';
+import { BRAND } from '@/config/brand';
 
-// Email sender configuration.
-// Update this to your verified domain in Resend.
-// For this tutorial, we use seanchen.io which is verified in Resend.
-const EMAIL_FROM = 'LaunchMVP <startup@seanchen.io>';
+// Email sender. Set EMAIL_FROM (or BRAND.emailFrom in config/brand.ts)
+// to an address on a domain verified in Resend.
+const EMAIL_FROM = BRAND.emailFrom;
 
 // Lazy initialization of Resend client to avoid build errors.
 let resendClient: Resend | null = null;
@@ -68,7 +68,7 @@ export async function sendWelcomeEmail(
     const { data, error } = await resend.emails.send({
       from: EMAIL_FROM,
       to: [to],
-      subject: 'Welcome to LaunchMVP! 👋 Your journey starts here',
+      subject: `Welcome to ${BRAND.name}! 👋 Your journey starts here`,
       html,
     });
 
@@ -104,7 +104,7 @@ export async function sendBillingConfirmationEmail(
     const { data, error } = await resend.emails.send({
       from: EMAIL_FROM,
       to: [to],
-      subject: '✓ Billing setup complete - LaunchMVP',
+      subject: `✓ Billing setup complete - ${BRAND.name}`,
       html,
     });
 

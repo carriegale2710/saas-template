@@ -1,5 +1,5 @@
 -- supabase/scripts/testing/cleanup-test-user.sql
--- Cleanup script for test user: shenseanchen.dev@gmail.com
+-- Cleanup script for test user: test-user@example.com
 -- Run this before each signup test to ensure clean state.
 --
 -- This script handles all tables in the launch-mvp-demo schema:
@@ -14,7 +14,7 @@
 
 DO $$
 DECLARE
-    test_email TEXT := 'shenseanchen.test.0@gmail.com';
+    test_email TEXT := 'test-user@example.com';
     test_user_id UUID;
     deletion_count INTEGER;
 BEGIN
@@ -86,7 +86,7 @@ END $$;
 
 SELECT 
     CASE 
-        WHEN EXISTS (SELECT 1 FROM auth.users WHERE email = 'shenseanchen.dev@gmail.com')
+        WHEN EXISTS (SELECT 1 FROM auth.users WHERE email = 'test-user@example.com')
         THEN '❌ WARNING: Test user still exists!'
         ELSE '✅ SUCCESS: Test user completely removed - ready for testing!'
     END as cleanup_status;

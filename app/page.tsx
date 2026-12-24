@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Link as ScrollLink } from 'react-scroll';
 import { VideoModal } from '@/components/VideoModal';
+import { BRAND } from '@/config/brand';
 
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
@@ -253,14 +254,16 @@ export default function LandingPage() {
               
               {/* CTA Buttons */}
               <div className="mt-10 flex gap-4 justify-center">
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setIsVideoModalOpen(true)}
-                  className="px-8 py-3 bg-primary hover:bg-primary-dark text-white rounded-lg shadow-lg hover:shadow-xl transition-all"
-                >
-                  Watch Demo
-                </motion.button>
+                {BRAND.demoVideoId && (
+                  <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setIsVideoModalOpen(true)}
+                    className="px-8 py-3 bg-primary hover:bg-primary-dark text-white rounded-lg shadow-lg hover:shadow-xl transition-all"
+                  >
+                    Watch Demo
+                  </motion.button>
+                )}
                 <button 
                   onClick={() => router.push('/dashboard')} 
                   className="px-8 py-3 bg-white dark:bg-neutral-dark hover:bg-slate-50 dark:hover:bg-neutral-darker text-primary dark:text-primary-light border-2 border-primary dark:border-primary-light rounded-lg shadow-lg hover:shadow-xl transition-all"
@@ -390,14 +393,16 @@ export const DevLife = () => {
               </p>
               
               <div className="mt-10 flex gap-4 justify-center">
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setIsVideoModalOpen(true)}
-                  className="px-8 py-3 bg-primary hover:bg-primary-dark text-white rounded-lg shadow-lg hover:shadow-xl transition-all"
-                >
-                  Watch Demo
-                </motion.button>
+                {BRAND.demoVideoId && (
+                  <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setIsVideoModalOpen(true)}
+                    className="px-8 py-3 bg-primary hover:bg-primary-dark text-white rounded-lg shadow-lg hover:shadow-xl transition-all"
+                  >
+                    Watch Demo
+                  </motion.button>
+                )}
                 <motion.button 
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
@@ -412,11 +417,13 @@ export const DevLife = () => {
         </div>
       </motion.div>
 
-      <VideoModal
-        isOpen={isVideoModalOpen}
-        onClose={() => setIsVideoModalOpen(false)}
-        videoId="S1cnQG0-LP4"
-      />
+      {BRAND.demoVideoId && (
+        <VideoModal
+          isOpen={isVideoModalOpen}
+          onClose={() => setIsVideoModalOpen(false)}
+          videoId={BRAND.demoVideoId}
+        />
+      )}
     </div>
   );
 }

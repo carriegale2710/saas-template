@@ -1,12 +1,12 @@
 // supabase/functions/send-cancellation-email/index.ts
-// LaunchMVP Cancellation Confirmation Email Edge Function.
+// Cancellation Confirmation Email Edge Function.
 // Triggered by database webhook when subscription status changes to cancelled.
 // Calls the main app's email API to send cancellation confirmation email.
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts"
 
 // Environment variables.
-// APP_URL should be set via: supabase secrets set APP_URL=https://my-full-stack-app-iota.vercel.app
+// APP_URL should be set via: supabase secrets set APP_URL=https://your-app.example.com
 function getRequiredEnv(name: string) {
   const value = Deno.env.get(name);
 

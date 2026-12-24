@@ -6,7 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useTrialStatus } from '@/hooks/useTrialStatus';
-import { BuyMeCoffee } from './BuyMeCoffee';
+import { BRAND } from '@/config/brand';
 // import { supabase } from '@/utils/supabase';
 
 // TopBar component handles user profile display and navigation
@@ -53,14 +53,13 @@ export default function TopBar() {
     <div className="w-full bg-surface-light dark:bg-surface-dark border-b border-gray-200 dark:border-gray-700">
       <div className="max-w-7xl mx-auto flex justify-between items-center px-4 py-3">
         <Link href="/" className="text-md sm:text-lg font-medium text-text dark:text-text-dark flex items-center gap-2 hover:opacity-80 transition-opacity">
-          <span className="text-2xl">🎬</span>
-          <span className="font-sans">NextTemp</span>
+          <span className="text-2xl">{BRAND.logoEmoji}</span>
+          <span className="font-sans">{BRAND.name}</span>
         </Link>
 
         <div className="flex items-center gap-4">
           {!user ? (
             <>
-              <BuyMeCoffee />
               {/* Show login button for unauthenticated users */}
               <Link
                 href="/login"
@@ -84,8 +83,6 @@ export default function TopBar() {
                   View Subscription
                 </button>
               )}
-              <BuyMeCoffee />
-
               {!isLoadingSubscription && (
                 subscription || isInTrial
               ) && pathname !== '/dashboard' && (

@@ -1,6 +1,6 @@
-# Contributing to LaunchMVP
+# Contributing to saas-template
 
-Thank you for your interest in contributing to LaunchMVP! This template has helped hundreds of developers launch their MVPs, and we'd love your help making it even better.
+Thanks for helping improve this template.
 
 ## 🚀 Quick Start for Contributors
 
@@ -9,8 +9,8 @@ Click the **"Fork"** button on GitHub to create your own copy.
 
 ### 2. Clone Your Fork
 ```bash
-git clone https://github.com/YOUR_USERNAME/launch-mvp-stripe-nextjs-supabase.git
-cd launch-mvp-stripe-nextjs-supabase
+git clone https://github.com/YOUR_USERNAME/saas-template.git
+cd saas-template
 ```
 
 ### 3. Install Dependencies
@@ -117,9 +117,6 @@ New to contributing? Look for issues labeled:
 
 - **GitHub Issues** - For bugs and feature requests
 - **GitHub Discussions** - For questions and ideas
-- **YouTube** - [@SeanAIStories](https://www.youtube.com/@SeanAIStories)
-- **X/Twitter** - [@ShenSeanChen](https://x.com/ShenSeanChen)
-- **Discord** - [Join our community](https://discord.com/invite/TKKPzZheua)
 
 ---
 
@@ -133,7 +130,4 @@ Every contribution matters, whether it's:
 
 You're helping developers around the world launch their ideas faster. Thank you! 🚀
 
----
-
-**Made with ❤️ by [Sean Chen](https://github.com/ShenSeanChen) and the community**
 

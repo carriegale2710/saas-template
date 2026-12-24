@@ -1,12 +1,12 @@
 // supabase/functions/send-billing-email/index.ts
-// LaunchMVP Billing Confirmation Email Edge Function.
+// Billing Confirmation Email Edge Function.
 // Triggered by database webhook when new subscription is created.
 // Calls the main app's email API to send billing confirmation email.
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts"
 
 // Environment variables.
-// APP_URL should be set via: supabase secrets set APP_URL=https://my-full-stack-app-iota.vercel.app
+// APP_URL should be set via: supabase secrets set APP_URL=https://your-app.example.com
 function getRequiredEnv(name: string) {
   const value = Deno.env.get(name);
 
