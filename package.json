@@ -17,6 +17,8 @@
     "security:check": "npm run security:lint && npm run build && npm run security:deps && npm run security:secrets"
   },
   "overrides": {
+    "@react-email/render": "^2.3.2",
+    "htmlparser2": "^12.0.0",
     "ws": "^8.21.3"
   },
   "dependencies": {
@@ -28,7 +30,7 @@
     "@supabase/supabase-js": "^2.47.10",
     "@types/stripe": "^8.0.416",
     "@vercel/analytics": "^1.4.1",
-    "axios": "^1.18.0",
+    "axios": "^1.23.0",
     "framer-motion": "^12.4.3",
     "lodash": "^4.18.1",
     "lucide-react": "^0.475.0",
