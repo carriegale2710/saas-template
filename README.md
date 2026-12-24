@@ -7,6 +7,8 @@ A production-ready Next.js template featuring authentication, dark mode support,
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3.0-38B2AC)
 
+📹 Full YouTube Guide: [Youtube link](https://www.youtube.com/watch?v=ad1BxZufer8&list=PLE9hy4A7ZTmpGq7GHf5tgGFWh2277AeDR&index=8)
+
 ## 🏷️ Make it your own
 
 App name, logo emoji, support email, email sender, site URL, demo video and email footer links all live in [`config/brand.ts`](config/brand.ts). Change them there when you start a new app; the top bar, login form, landing page and transactional emails read from it.
