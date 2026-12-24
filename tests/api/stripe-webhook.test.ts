@@ -292,7 +292,13 @@ describe('POST /api/stripe/webhook', () => {
     stripe.subscriptions.retrieve.mockResolvedValue(sub());
     expect(await (await hook()).json()).toEqual({ received: true });
     expect(insert.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ user_id: 'u1', stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_1', price_id: 'price_1' })
+      expect.objectContaining({
+        user_id: 'u1',
+        stripe_customer_id: 'cus_1',
+        stripe_subscription_id: 'sub_1',
+        price_id: 'price_1',
+        stripe_state_at: new Date(EVENT_CREATED * 1000).toISOString(),
+      })
     );
   });
 
@@ -310,7 +316,29 @@ describe('POST /api/stripe/webhook', () => {
     event('checkout.session.completed', session());
     stripe.subscriptions.retrieve.mockResolvedValue(sub());
     expect((await hook()).status).toBe(200);
-    expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'active' }));
+    const stateAt = new Date(EVENT_CREATED * 1000).toISOString();
+    expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'active', stripe_state_at: stateAt }));
+    // Issue #49: the existing-row write is guarded like the sync, so it can't overwrite newer state.
+    expect(update.or).toHaveBeenCalledWith(`stripe_state_at.is.null,stripe_state_at.lte."${stateAt}"`);
+  });
+
+  it('checkout.session.completed treats a guarded (stale) existing-row write as handled', async () => {
+    const update = queryBuilder({ data: [] }); // newer state already stored
+    const markDone = queryBuilder();
+    from.mockImplementation(
+      fromByTable({
+        subscriptions: [
+          queryBuilder({ data: null }),
+          queryBuilder({ data: { id: 'row1', stripe_subscription_id: 'sub_1' } }),
+          update,
+        ],
+        stripe_events: [queryBuilder(), markDone],
+      })
+    );
+    event('checkout.session.completed', session());
+    stripe.subscriptions.retrieve.mockResolvedValue(sub());
+    expect((await hook()).status).toBe(200);
+    expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
   });
 
   it('blocks a duplicate active subscription and cancels the new one', async () => {

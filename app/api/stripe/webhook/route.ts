@@ -332,6 +332,7 @@ async function handleEvent(event: Stripe.Event) {
           session.subscription as string,
           session.client_reference_id!,
           session.customer as string,
+          event.created,
         );
         logWebhookEvent(
           "Successfully created subscription",
@@ -358,6 +359,7 @@ async function handleEvent(event: Stripe.Event) {
           subscription.id,
           sessionData.userId,
           sessionData.customerId,
+          event.created,
         );
         checkoutSessionMap.delete(subscription.id);
       } else {
@@ -423,8 +425,13 @@ async function handleEvent(event: Stripe.Event) {
 // that fetched older state can finish last. Each write is stamped with its event's `created`
 // time (Stripe's clock) in stripe_state_at and only applies when no newer event has written.
 // The handler for the newest event fetched after that event, so its state includes every change
-// up to it. Equal stamps are allowed: Stripe's `created` is in whole seconds, and both handlers
-// fetched after an event from that second.
+// up to it. Stripe's `created` is in whole seconds, so equal stamps are allowed: a strict check
+// would drop the newer of two events from the same second. That leaves one small gap: a handler
+// that fetched before another event from the same second was created can still write last.
+function stateOrderGuard(stateAt: string) {
+  return `stripe_state_at.is.null,stripe_state_at.lte."${stateAt}"`;
+}
+
 async function syncSubscriptionFromStripe(
   subscriptionId: string,
   eventCreated: number,
@@ -450,7 +457,7 @@ async function syncSubscriptionFromStripe(
       stripe_state_at: stateAt,
     })
     .eq("stripe_subscription_id", subscriptionId)
-    .or(`stripe_state_at.is.null,stripe_state_at.lte."${stateAt}"`)
+    .or(stateOrderGuard(stateAt))
     .select("id");
   if (error) throw error;
 
@@ -468,8 +475,10 @@ async function createSubscription(
   subscriptionId: string,
   userId: string,
   customerId: string,
+  eventCreated: number,
 ) {
   const stripe = getStripeClient();
+  const stateAt = new Date(eventCreated * 1000).toISOString();
   logWebhookEvent("Starting createSubscription", {
     subscriptionId,
     userId,
@@ -502,7 +511,8 @@ async function createSubscription(
         "Found existing subscription",
         getStoredSubscriptionLogData(existingData),
       );
-      const { error: updateError } = await supabaseAdmin
+      // Same order guard as syncSubscriptionFromStripe (issue #49).
+      const { data: updatedRows, error: updateError } = await supabaseAdmin
         .from("subscriptions")
         .update({
           status: stripeSubscription.status,
@@ -511,10 +521,11 @@ async function createSubscription(
           ).toISOString(),
           cancel_at_period_end: stripeSubscription.cancel_at_period_end,
           updated_at: new Date().toISOString(),
+          stripe_state_at: stateAt,
         })
         .eq("stripe_subscription_id", subscriptionId)
-        .select()
-        .single();
+        .or(stateOrderGuard(stateAt))
+        .select("id");
 
       if (updateError) {
         logWebhookEvent(
@@ -522,6 +533,12 @@ async function createSubscription(
           getErrorLogData(updateError),
         );
         throw updateError;
+      }
+      if (Array.isArray(updatedRows) && updatedRows.length === 0) {
+        logWebhookEvent("Skipped subscription write: newer state stored", {
+          subscriptionId,
+          stateAt,
+        });
       }
       return existingData;
     }
@@ -541,6 +558,7 @@ async function createSubscription(
         cancel_at_period_end: stripeSubscription.cancel_at_period_end,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        stripe_state_at: stateAt,
       })
       .select()
       .single();
