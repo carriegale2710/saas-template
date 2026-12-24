@@ -1,0 +1,49 @@
+# Temporary: before/after screenshots for PR 57 (Tailwind v4). Branch is deleted after the run.
+name: Visual check PR 57
+on:
+  push:
+    branches: [tmp/visual-check-57]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ref: [main, chore/38-tailwind-v4]
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+      NEXT_PUBLIC_APP_URL: http://localhost:3100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tool
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: app
+      - run: npx playwright install --with-deps chromium
+        working-directory: app
+      - name: Start dev server
+        working-directory: app
+        run: |
+          nohup npx next dev -p 3100 > ../dev.log 2>&1 &
+          npx --yes wait-on@8 -t 180000 http://localhost:3100
+      - name: Screenshots
+        working-directory: app
+        run: |
+          cp ../tool/.github/visual-check/shoot.mjs ./shoot.mjs
+          node shoot.mjs ../shots http://localhost:3100
+      - if: always()
+        run: tail -50 dev.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.ref == 'main' && 'before-main' || 'after-pr57' }}
+          path: shots
