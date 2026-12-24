@@ -59,7 +59,7 @@ export function LoginForm({
           Sign in with Google
         </button>
 
-        <div className="flex items-center my-6">
+        <div className="flex items-center mb-6">
           <div className="grow border-t border-gray-300 dark:border-gray-700"></div>
           <span className="mx-4 text-sm text-gray-500 dark:text-gray-400">OR</span>
           <div className="grow border-t border-gray-300 dark:border-gray-700"></div>

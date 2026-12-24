@@ -3,6 +3,11 @@
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 @theme {
+  /* Keep v3's default font stack; v4.3 swapped ui-sans-serif/system-ui for a named list. */
+  --font-sans:
+    ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+
   --color-primary: #a78bfa;
   --color-primary-light: #c4b5fd;
   --color-primary-dark: #8b5cf6;
