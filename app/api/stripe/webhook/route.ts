@@ -10,6 +10,11 @@ import { getStripeClient, getStripeWebhookSecret } from "@/utils/stripe-server";
 // run the handler; the handlers are state syncs from Stripe, so the second run is harmless.
 const STALE_CLAIM_MS = 5 * 60_000;
 
+// A subscription event can arrive before checkout.session.completed stores the row. Within this
+// window the handler fails so Stripe retries once the row exists; after it, the event is
+// acknowledged without a write (issue #49 review).
+const MISSING_ROW_RETRY_WINDOW_MS = 24 * 60 * 60_000;
+
 // Helper function for consistent logging
 function logWebhookEvent(message: string, data?: unknown) {
   const timestamp = new Date().toISOString();
@@ -332,6 +337,7 @@ async function handleEvent(event: Stripe.Event) {
           session.subscription as string,
           session.client_reference_id!,
           session.customer as string,
+          event.created,
         );
         logWebhookEvent(
           "Successfully created subscription",
@@ -358,6 +364,7 @@ async function handleEvent(event: Stripe.Event) {
           subscription.id,
           sessionData.userId,
           sessionData.customerId,
+          event.created,
         );
         checkoutSessionMap.delete(subscription.id);
       } else {
@@ -378,7 +385,7 @@ async function handleEvent(event: Stripe.Event) {
     case "customer.subscription.trial_will_end":
     case "customer.subscription.deleted": {
       const subscription = event.data.object as Stripe.Subscription;
-      await syncSubscriptionFromStripe(subscription.id);
+      await syncSubscriptionFromStripe(subscription.id, event.created);
       break;
     }
 
@@ -407,7 +414,7 @@ async function handleEvent(event: Stripe.Event) {
       if (!subscriptionId) break;
 
       // Store Stripe's real status (e.g. past_due after a failed payment, active after paid).
-      await syncSubscriptionFromStripe(subscriptionId);
+      await syncSubscriptionFromStripe(subscriptionId, event.created);
       break;
     }
   }
@@ -418,35 +425,98 @@ async function handleEvent(event: Stripe.Event) {
 // Writes Stripe's current state for a subscription, not an event payload that may be stale.
 // A cancelled subscription is stored with cancel_at_period_end false and current_period_end set
 // to when it ended, matching what the deleted handler used to write.
-async function syncSubscriptionFromStripe(subscriptionId: string) {
-  const subscription =
-    await getStripeClient().subscriptions.retrieve(subscriptionId);
-  const ended = subscription.status === "canceled";
-  const periodEnd = ended
-    ? (subscription.ended_at ?? subscription.canceled_at)
-    : subscription.current_period_end;
+//
+// Order guard (issue #49): two handlers for the same subscription can run at once, and the one
+// that fetched older state can finish last. Each write is stamped with its event's `created`
+// time (Stripe's clock) in stripe_state_at and only applies when no newer event has written.
+// The handler for the newest event fetched after that event, so its state includes every change
+// up to it. Stripe's `created` is in whole seconds, so equal stamps are allowed: a strict check
+// would drop the newer of two events from the same second. That leaves one small gap: a handler
+// that fetched before another event from the same second was created can still write last.
+function stateOrderGuard(stateAt: string) {
+  return `stripe_state_at.is.null,stripe_state_at.lte."${stateAt}"`;
+}
 
-  const { error } = await supabaseAdmin
+async function syncSubscriptionFromStripe(
+  subscriptionId: string,
+  eventCreated: number,
+) {
+  const stateAt = new Date(eventCreated * 1000).toISOString();
+
+  // Guarded write of Stripe's current state: returns true if a row was updated.
+  const writeIfNewer = async () => {
+    const subscription =
+      await getStripeClient().subscriptions.retrieve(subscriptionId);
+    const ended = subscription.status === "canceled";
+    const periodEnd = ended
+      ? (subscription.ended_at ?? subscription.canceled_at)
+      : subscription.current_period_end;
+
+    const { data, error } = await supabaseAdmin
+      .from("subscriptions")
+      .update({
+        status: subscription.status,
+        cancel_at_period_end: ended ? false : subscription.cancel_at_period_end,
+        current_period_end: (periodEnd
+          ? new Date(periodEnd * 1000)
+          : new Date()
+        ).toISOString(),
+        updated_at: new Date().toISOString(),
+        stripe_state_at: stateAt,
+      })
+      .eq("stripe_subscription_id", subscriptionId)
+      .or(stateOrderGuard(stateAt))
+      .select("id");
+    if (error) throw error;
+    return !Array.isArray(data) || data.length > 0;
+  };
+
+  if (await writeIfNewer()) return;
+
+  // No row matched: either a newer event already wrote this subscription (nothing to do), or the
+  // row doesn't exist yet because checkout.session.completed hasn't stored it. Dropping the second
+  // case would let checkout later insert an older snapshot that nothing repairs, so fail and let
+  // Stripe retry until the row exists. Past the retry window, assume the subscription is never
+  // stored here (created outside checkout) and acknowledge, so Stripe doesn't retry for days.
+  const { data: row, error: rowError } = await supabaseAdmin
     .from("subscriptions")
-    .update({
-      status: subscription.status,
-      cancel_at_period_end: ended ? false : subscription.cancel_at_period_end,
-      current_period_end: (periodEnd
-        ? new Date(periodEnd * 1000)
-        : new Date()
-      ).toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("stripe_subscription_id", subscriptionId);
-  if (error) throw error;
+    .select("id")
+    .eq("stripe_subscription_id", subscriptionId)
+    .limit(1) // existence check only; stripe_subscription_id isn't unique
+    .maybeSingle();
+  if (rowError) throw rowError;
+
+  if (row) {
+    // Checkout may have inserted the row between the write and this check. Try once more, with a
+    // fresh read from Stripe so the retry can't store a snapshot older than checkout's: if this
+    // event is newer than what checkout stored, the write applies now; if not, it is truly stale.
+    if (await writeIfNewer()) return;
+    logWebhookEvent("Skipped subscription write: newer state stored", {
+      subscriptionId,
+      stateAt,
+    });
+    return;
+  }
+
+  if (Date.now() - eventCreated * 1000 < MISSING_ROW_RETRY_WINDOW_MS) {
+    throw new Error(
+      `Subscription ${subscriptionId} not stored yet; asking Stripe to retry`,
+    );
+  }
+  logWebhookEvent("Skipped subscription write: no stored row", {
+    subscriptionId,
+    stateAt,
+  });
 }
 
 async function createSubscription(
   subscriptionId: string,
   userId: string,
   customerId: string,
+  eventCreated: number,
 ) {
   const stripe = getStripeClient();
+  const stateAt = new Date(eventCreated * 1000).toISOString();
   logWebhookEvent("Starting createSubscription", {
     subscriptionId,
     userId,
@@ -479,7 +549,8 @@ async function createSubscription(
         "Found existing subscription",
         getStoredSubscriptionLogData(existingData),
       );
-      const { error: updateError } = await supabaseAdmin
+      // Same order guard as syncSubscriptionFromStripe (issue #49).
+      const { data: updatedRows, error: updateError } = await supabaseAdmin
         .from("subscriptions")
         .update({
           status: stripeSubscription.status,
@@ -488,10 +559,11 @@ async function createSubscription(
           ).toISOString(),
           cancel_at_period_end: stripeSubscription.cancel_at_period_end,
           updated_at: new Date().toISOString(),
+          stripe_state_at: stateAt,
         })
         .eq("stripe_subscription_id", subscriptionId)
-        .select()
-        .single();
+        .or(stateOrderGuard(stateAt))
+        .select("id");
 
       if (updateError) {
         logWebhookEvent(
@@ -499,6 +571,12 @@ async function createSubscription(
           getErrorLogData(updateError),
         );
         throw updateError;
+      }
+      if (Array.isArray(updatedRows) && updatedRows.length === 0) {
+        logWebhookEvent("Skipped subscription write: newer state stored", {
+          subscriptionId,
+          stateAt,
+        });
       }
       return existingData;
     }
@@ -518,6 +596,7 @@ async function createSubscription(
         cancel_at_period_end: stripeSubscription.cancel_at_period_end,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        stripe_state_at: stateAt,
       })
       .select()
       .single();
