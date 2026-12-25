@@ -442,15 +442,16 @@ async function syncSubscriptionFromStripe(
   eventCreated: number,
 ) {
   const stateAt = new Date(eventCreated * 1000).toISOString();
-  const subscription =
-    await getStripeClient().subscriptions.retrieve(subscriptionId);
-  const ended = subscription.status === "canceled";
-  const periodEnd = ended
-    ? (subscription.ended_at ?? subscription.canceled_at)
-    : subscription.current_period_end;
 
-  // Guarded write: returns true if a row was updated.
+  // Guarded write of Stripe's current state: returns true if a row was updated.
   const writeIfNewer = async () => {
+    const subscription =
+      await getStripeClient().subscriptions.retrieve(subscriptionId);
+    const ended = subscription.status === "canceled";
+    const periodEnd = ended
+      ? (subscription.ended_at ?? subscription.canceled_at)
+      : subscription.current_period_end;
+
     const { data, error } = await supabaseAdmin
       .from("subscriptions")
       .update({
@@ -486,7 +487,8 @@ async function syncSubscriptionFromStripe(
   if (rowError) throw rowError;
 
   if (row) {
-    // Checkout may have inserted the row between the write and this check. Try once more: if this
+    // Checkout may have inserted the row between the write and this check. Try once more, with a
+    // fresh read from Stripe so the retry can't store a snapshot older than checkout's: if this
     // event is newer than what checkout stored, the write applies now; if not, it is truly stale.
     if (await writeIfNewer()) return;
     logWebhookEvent("Skipped subscription write: newer state stored", {

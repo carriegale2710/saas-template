@@ -808,6 +808,8 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
     from.mockImplementation((t: string) => (t === 'subscriptions' ? table.builder() : queryBuilder()));
     const fetchOlder = deferred<unknown>();
     const fetchNewer = deferred<unknown>();
+    // Any later read (the guarded retry re-reads Stripe) sees the current, newer state.
+    stripe.subscriptions.retrieve.mockResolvedValue(sub({ status: 'past_due' }));
     stripe.subscriptions.retrieve
       .mockReturnValueOnce(fetchOlder.promise)
       .mockReturnValueOnce(fetchNewer.promise);
@@ -897,6 +899,8 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
     event('customer.subscription.deleted', sub({ status: 'canceled' }));
 
     expect((await hook()).status).toBe(200);
+    // The retry re-reads Stripe, so it can't store a snapshot older than the one checkout stored.
+    expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(2);
     expect(retry.update).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'canceled', stripe_state_at: iso(EVENT_CREATED) })
     );
