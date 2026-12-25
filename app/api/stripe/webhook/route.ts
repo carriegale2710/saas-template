@@ -481,6 +481,7 @@ async function syncSubscriptionFromStripe(
     .from("subscriptions")
     .select("id")
     .eq("stripe_subscription_id", subscriptionId)
+    .limit(1) // existence check only; stripe_subscription_id isn't unique
     .maybeSingle();
   if (rowError) throw rowError;
 

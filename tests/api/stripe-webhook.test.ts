@@ -775,6 +775,7 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
           return b;
         }),
         select: vi.fn(() => b),
+        limit: vi.fn(() => b),
         maybeSingle: vi.fn(() =>
           Promise.resolve({ data: id === row.stripe_subscription_id ? { id: 'row_1' } : null, error: null })
         ),
@@ -879,6 +880,8 @@ describe('POST /api/stripe/webhook subscription write order guard', () => {
 
     expect((await hook()).status).toBe(200);
     expect(exists.eq).toHaveBeenCalledWith('stripe_subscription_id', 'sub_1');
+    // Duplicate rows must not make the existence check error (PGRST116 from maybeSingle).
+    expect(exists.limit).toHaveBeenCalledWith(1);
     expect(retry.update).toHaveBeenCalled();
     expect(markDone.update).toHaveBeenCalledWith({ processed_at: expect.any(String) });
   });
